@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist crafted house/prism silhouette -->
+    <path
+        android:fillColor="#F6F4EE"
+        android:pathData="M54,28L31,47.5C29.7,48.6 29,50.2 29,51.9V73C29,76.3 31.7,79 35,79H73C76.3,79 79,76.3 79,73V51.9C79,50.2 78.3,48.6 77,47.5L54,28ZM54,35.6L73,51.8V73H35V51.8L54,35.6Z" />
+    <!-- Upward drawer swipe chevron inside -->
+    <path
+        android:fillColor="#9ACCB6"
+        android:pathData="M54,50L43,60.5L46.8,64.3L54,57.4L61.2,64.3L65,60.5L54,50Z" />
+</vector>
