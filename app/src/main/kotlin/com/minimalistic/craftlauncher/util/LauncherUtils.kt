@@ -147,6 +147,12 @@ object LauncherUtils {
         )
     }
 
+    fun dayRemainingFraction(now: LocalDateTime = LocalDateTime.now()): Float {
+        val elapsedMinutes = now.hour * 60 + now.minute
+        val remainingMinutes = (1440 - elapsedMinutes).coerceIn(0, 1440)
+        return (remainingMinutes.toFloat() / 1440f).coerceIn(0f, 1f)
+    }
+
     fun formatDate(
         now: LocalDateTime,
         style: DateFormatStyle,

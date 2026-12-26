@@ -34,21 +34,53 @@ data class GestureAction(
 }
 
 enum class HomeRingMode(val label: String, val subtitle: String) {
-    BATTERY("Battery level", "Full at 100%, depletes with battery"),
-    DAY_REMAINING("Day countdown", "Shows remaining hours & minutes today"),
+    BATTERY("Battery level", "Full at 100%, shrinks smoothly as battery drains"),
+    DAY_REMAINING("24h day countdown", "24h ring resetting daily at 12:00 AM midnight"),
+    DAY_NIGHT_CYCLE("Day / Night cycle", "Day arc 6 AM–6 PM, then Night arc 6 PM–6 AM"),
     HABIT_GOAL("Goal countdown", "Counts down days remaining in active goal"),
 }
 
+enum class ClockRingShape(val label: String) {
+    CIRCLE("Large Circle"),
+    HORIZONTAL_CAPSULE("Slim Horizontal Capsule"),
+    SMOOTH_OVAL("Smooth Oval Halo"),
+    WIDE_STADIUM("Wide Stadium"),
+}
+
+enum class WallpaperPreset(val label: String, val subtitle: String) {
+    AURORA_DARK("Aurora Dark", "Glowing emerald & deep ocean gradient"),
+    AURORA_LIGHT("Aurora Light", "Airy frosted daylight aura"),
+    PURE_BLACK("Pure Native Black", "Pitch-black OLED monochrome look"),
+    CUSTOM_IMAGE("Custom 4K Photo", "Your chosen local image"),
+}
+
 enum class ChargingAnimationStyle(val label: String, val description: String) {
-    SNAKE_EATER("Snake & dots", "Slithering snake eating glowing dots along the ring"),
-    ORBIT_PULSE("Orbital arc", "Rotating sleek bright highlight arc"),
-    BREATHING_GLOW("Pulse wave", "Soft breathing glow along the battery ring"),
-    PARTICLE_STREAM("Spark stream", "Crisp flowing dots moving clockwise"),
-    NONE("Static", "No motion animation while charging"),
+    BREATHING_GLOW("Circle pulse", "Gentle breathing pulse around the ring"),
+    CLEAN_ORBIT("Clean orbit", "Single smooth orbital sweep without overlap"),
+    NONE("Static", "Steady static ring while charging"),
+}
+
+enum class FloatingBarStyle(val label: String, val description: String) {
+    SLIM_EDGE_LINE("Slim Edge Line", "Thin top bar + corner reverse countdown"),
+    CORNER_PILL("Floating Corner Pill", "Compact top-right countdown chip with mini bar"),
+    SEGMENTED_BLOCKS("Segmented Blocks", "Minimal step blocks turning dim over time"),
+    HORIZON_FADE("Minimal Horizon Fade", "Soft glowing hairline shrinking to center"),
+}
+
+enum class CameraRingVisibility(val label: String) {
+    ALWAYS("Always show"),
+    AUTO_HIDE("Auto-hide (wakes on timer/alert)"),
+    HIDDEN("Hidden (Off)"),
+}
+
+enum class DrawerLayoutMode(val label: String) {
+    CLASSIC_TEXT_LIST("Classic Text List + A–Z"),
+    LIST_WITH_ICONS("List with Icons + A–Z"),
+    GRID_COLUMNS("App Grid (3 / 4 / 5 columns)"),
 }
 
 enum class ClockStyle(val label: String) {
-    MINIMAL_RING("Classic Ring"),
+    MINIMAL_RING("Closed Ring Clock"),
     STACKED_BOLD("Stacked Bold"),
     EDITORIAL_SPLIT("Split Editorial"),
     PILL_DIGITAL("Framed Pill"),
@@ -63,8 +95,8 @@ enum class WidgetSize(val label: String, val heightDp: Int) {
 }
 
 enum class BuiltInWidgetType(val label: String, val description: String) {
-    HABIT_COUNTDOWN("Goal Tracker", "Dot matrix progress, remaining days & 1-tap check-in"),
-    BATTERY_AND_DAY("Battery & Day Left", "Live battery status & remaining time in today"),
+    HABIT_COUNTDOWN("Goal & Year Dot Matrix", "Spacious dots for 365d year, day hours, or custom goal"),
+    BATTERY_AND_DAY("Battery & Day Left", "Live battery status & remaining time today"),
     SCREEN_TIME_PULSE("Screen Usage Today", "Full-day phone usage, top apps & quick block shortcut"),
 }
 
@@ -72,9 +104,9 @@ data class HabitEntry(
     val id: String,
     val title: String,
     val targetDays: Int,
-    val completedDates: Set<String> = emptySet(), // ISO YYYY-MM-DD
+    val completedDates: Set<String> = emptySet(),
     val isPrimary: Boolean = false,
-    val startDateIso: String = "", // Optional ISO YYYY-MM-DD start anchor
+    val startDateIso: String = "",
 ) {
     val completedCount: Int
         get() = completedDates.size
@@ -100,6 +132,8 @@ data class HostedWidgetRecord(
     val providerClass: String,
     val label: String,
     val size: WidgetSize = WidgetSize.MEDIUM,
+    val widthPercent: Float = 1.0f,
+    val customHeightDp: Int = size.heightDp,
 )
 
 data class BlockedAppEntry(
@@ -116,7 +150,7 @@ data class BlockingSchedule(
     val name: String,
     val startMinutesOfDay: Int,
     val endMinutesOfDay: Int,
-    val daysOfWeek: Set<Int>, // 1 = Monday .. 7 = Sunday
+    val daysOfWeek: Set<Int>,
     val packageNames: Set<String>,
     val enabled: Boolean,
 )

@@ -48,11 +48,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.minimalistic.craftlauncher.R
 import com.minimalistic.craftlauncher.data.model.AppInfo
+import com.minimalistic.craftlauncher.data.model.CameraRingVisibility
+import com.minimalistic.craftlauncher.data.model.FloatingBarStyle
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
 import com.minimalistic.craftlauncher.ui.components.MinimalSectionCard
 import com.minimalistic.craftlauncher.ui.components.MinimalSwitchRow
 import com.minimalistic.craftlauncher.ui.components.MinimalTopBar
+import com.minimalistic.craftlauncher.ui.theme.launcherBackdropColor
 import com.minimalistic.craftlauncher.util.LauncherUtils
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -67,7 +70,9 @@ fun MindfulDelayScreen(
     onOpenOverlaySettings: () -> Unit,
     onInAppReminderChange: (Boolean) -> Unit,
     onFloatingProgressBarChange: (Boolean) -> Unit,
+    onFloatingBarStyleChange: (FloatingBarStyle) -> Unit = {},
     onFloatingProgressBarAllAppsChange: (Boolean) -> Unit,
+    onCameraRingVisibilityChange: (CameraRingVisibility) -> Unit = {},
     onMindfulDelayEnabledChange: (Boolean) -> Unit,
     onMindfulDelaySecondsChange: (Int) -> Unit,
     onReminderIntervalChange: (Int) -> Unit,
@@ -85,7 +90,7 @@ fun MindfulDelayScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(launcherBackdropColor(forOverlayDrawerOrScreen = true))
             .navigationBarsPadding(),
     ) {
         MinimalTopBar(
@@ -202,20 +207,62 @@ fun MindfulDelayScreen(
 
                     MinimalSwitchRow(
                         title = "Floating progress bar",
-                        subtitle = "Thin white/black depleting line + corner reverse countdown",
+                        subtitle = "Live top timer line shown ONLY in monitored apps (adaptive Aurora / B&W)",
                         checked = preferences.floatingProgressBar,
                         onCheckedChange = onFloatingProgressBarChange,
                     )
 
                     if (preferences.floatingProgressBar) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Floating bar variant",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FloatingBarStyle.entries.forEach { barStyle ->
+                                SelectableChip(
+                                    label = barStyle.label,
+                                    selected = preferences.floatingBarStyle == barStyle,
+                                    onClick = { onFloatingBarStyleChange(barStyle) },
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                         MinimalSwitchRow(
                             title = "Show floating bar in all apps",
-                            subtitle = "Show thin countdown line across downloaded apps (resumes across Recents)",
+                            subtitle = "Off (recommended): bar appears only inside apps toggled on below",
                             checked = preferences.floatingProgressBarAllApps,
                             onCheckedChange = onFloatingProgressBarAllAppsChange,
                         )
                     }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Punch-hole camera ring visibility",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CameraRingVisibility.entries.forEach { mode ->
+                            SelectableChip(
+                                label = mode.label,
+                                selected = preferences.cameraRingVisibility == mode,
+                                onClick = { onCameraRingVisibilityChange(mode) },
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 

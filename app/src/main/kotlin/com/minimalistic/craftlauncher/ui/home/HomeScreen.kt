@@ -4,8 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.PathMeasure
 import android.os.BatteryManager
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -15,6 +17,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -43,6 +49,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,10 +68,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -73,6 +86,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -87,8 +101,12 @@ import androidx.compose.ui.unit.sp
 import com.minimalistic.craftlauncher.R
 import com.minimalistic.craftlauncher.data.model.AppInfo
 import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
+import com.minimalistic.craftlauncher.data.model.CameraRingVisibility
 import com.minimalistic.craftlauncher.data.model.ChargingAnimationStyle
+import com.minimalistic.craftlauncher.data.model.ClockRingShape
 import com.minimalistic.craftlauncher.data.model.ClockStyle
+import com.minimalistic.craftlauncher.data.model.GestureActionType
+import com.minimalistic.craftlauncher.data.model.HomeRingMode
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.UsageAnalyticsSummary
 import com.minimalistic.craftlauncher.data.model.WidgetSize
@@ -97,23 +115,26 @@ import com.minimalistic.craftlauncher.ui.theme.LocalLauncherGlass
 import com.minimalistic.craftlauncher.ui.theme.launcherBackdropColor
 import com.minimalistic.craftlauncher.ui.widgets.CraftBuiltInWidgetCard
 import com.minimalistic.craftlauncher.ui.widgets.HostedAndroidWidgetCard
+import com.minimalistic.craftlauncher.ui.widgets.WidgetFreeDimensionControls
 import com.minimalistic.craftlauncher.ui.widgets.WidgetGoalDotMatrix
-import com.minimalistic.craftlauncher.ui.widgets.WidgetSizePillRow
 import com.minimalistic.craftlauncher.ui.widgets.computeWidgetGoalElapsedDays
 import com.minimalistic.craftlauncher.util.AppWidgetHostManager
 import com.minimalistic.craftlauncher.util.LauncherUtils
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalDateTime
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 private sealed interface HomeResizeTarget {
     data class BuiltIn(val type: BuiltInWidgetType) : HomeResizeTarget
-    data class Hosted(val appWidgetId: Int, val label: String, val size: WidgetSize) : HomeResizeTarget
+    data class Hosted(
+        val appWidgetId: Int,
+        val label: String,
+        val size: WidgetSize,
+        val widthPercent: Float,
+        val customHeightDp: Int,
+    ) : HomeResizeTarget
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -123,6 +144,7 @@ fun HomeScreen(
     preferences: LauncherPreferences,
     usageSummary: UsageAnalyticsSummary,
     widgetHostManager: AppWidgetHostManager,
+    filteredNotificationsCount: Int = 0,
     onAppClick: (AppInfo) -> Unit,
     onAppLongPress: (AppInfo) -> Unit,
     onOpenDrawer: () -> Unit,
@@ -131,6 +153,9 @@ fun HomeScreen(
     onSwipeDownGesture: () -> Unit,
     onSwipeLeftGesture: () -> Unit,
     onSwipeRightGesture: () -> Unit,
+    onDrawerDragStart: (origin: Int) -> Unit = {}, // 0=Bottom, -1=Left, 1=Right
+    onDrawerDragDelta: (fraction: Float) -> Unit = {},
+    onDrawerDragEnd: (shouldOpen: Boolean) -> Unit = {},
     onDoubleTapLock: () -> Unit,
     onOpenDialer: () -> Unit,
     onOpenCamera: () -> Unit,
@@ -138,8 +163,11 @@ fun HomeScreen(
     onTogglePrimaryHabitToday: () -> Unit,
     onOpenHabits: () -> Unit,
     onOpenBlockNow: () -> Unit,
+    onCameraRingVisibilityChange: (CameraRingVisibility) -> Unit = {},
     onBuiltInWidgetSizeChange: (BuiltInWidgetType, WidgetSize) -> Unit = { _, _ -> },
+    onBuiltInWidgetDimensionsChange: (BuiltInWidgetType, Float, Int) -> Unit = { _, _, _ -> },
     onHostedWidgetSizeChange: (Int, WidgetSize) -> Unit = { _, _ -> },
+    onHostedWidgetDimensionsChange: (Int, Float, Int) -> Unit = { _, _, _ -> },
     onRemoveHostedWidget: (Int) -> Unit = {},
     onToggleBuiltInWidget: (BuiltInWidgetType) -> Unit = {},
     onBatteryPercentChange: (Int) -> Unit = {},
@@ -148,18 +176,39 @@ fun HomeScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val config = LocalConfiguration.current
     val systemIs24Hour = remember(context) { DateFormat.is24HourFormat(context) }
 
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     var batteryPercent by remember { mutableIntStateOf(100) }
     var isCharging by remember { mutableStateOf(false) }
     var resizeTarget by remember { mutableStateOf<HomeResizeTarget?>(null) }
+    var cameraHubExpanded by remember { mutableStateOf(false) }
+    var autoHideWoken by remember { mutableStateOf(false) }
 
     LaunchedEffect(preferences.clockStyle) {
         val tickInterval = if (preferences.clockStyle == ClockStyle.ARC_SECONDS) 1_000L else 10_000L
         while (true) {
             now = LocalDateTime.now()
             delay(tickInterval)
+        }
+    }
+
+    // Wake punch-hole ring briefly when charging, low battery, or filtered alerts exist
+    LaunchedEffect(
+        preferences.cameraRingVisibility,
+        isCharging,
+        batteryPercent,
+        filteredNotificationsCount,
+        cameraHubExpanded,
+    ) {
+        if (preferences.cameraRingVisibility == CameraRingVisibility.AUTO_HIDE) {
+            val alertWake = isCharging || batteryPercent <= 20 || filteredNotificationsCount > 0 || cameraHubExpanded
+            autoHideWoken = alertWake
+            if (alertWake && !cameraHubExpanded) {
+                delay(4_500L)
+                autoHideWoken = false
+            }
         }
     }
 
@@ -213,32 +262,52 @@ fun HomeScreen(
     val habitRemainingFraction = (habitRemainingDays.toFloat() / habitTarget.toFloat()).coerceIn(0f, 1f)
     val habitDoneToday = primaryHabit?.isCompletedOn(todayIso) == true
 
-    // Simultaneous ring metrics (supports 0, 1, 2, or all 3 concentric rings)
     val batteryFraction = (batteryPercent / 100f).coerceIn(0f, 1f)
     val dayRemainingFraction = clockDisplay.dayRemainingFraction.coerceIn(0f, 1f)
-    val activeRings = remember(
-        preferences.showBatteryRing,
-        preferences.showDayRemainingRing,
-        preferences.showGoalRing,
-        batteryFraction,
-        dayRemainingFraction,
-        habitRemainingFraction,
-        primaryHabit,
-    ) {
-        buildList {
-            if (preferences.showBatteryRing) add(batteryFraction)
-            if (preferences.showDayRemainingRing) add(dayRemainingFraction)
-            if (preferences.showGoalRing && primaryHabit != null) add(habitRemainingFraction)
+    val (dayNightFraction, dayNightLabel) = remember(now.hour, now.minute) {
+        val minuteOfDay = now.hour * 60 + now.minute
+        if (minuteOfDay in 360 until 1080) {
+            val left = (1080 - minuteOfDay).toFloat() / 720f
+            left.coerceIn(0f, 1f) to "Day phase · ${(left * 12).roundToInt()}h left"
+        } else {
+            val nightElapsed = if (minuteOfDay >= 1080) minuteOfDay - 1080 else (1440 - 1080) + minuteOfDay
+            val left = (720 - nightElapsed).toFloat() / 720f
+            left.coerceIn(0f, 1f) to "Night phase · ${(left * 12).roundToInt()}h left"
         }
     }
 
-    // Gesture & smooth parallax state
-    val swipeThresholdPx = remember(density) { with(density) { 46.dp.toPx() } }
-    val overscrollThresholdPx = remember(density) { with(density) { 54.dp.toPx() } }
+    // Single crisp ring metric around the clock (clean zero overlap!)
+    val singleRingFraction = when (preferences.homeRingMode) {
+        HomeRingMode.BATTERY -> batteryFraction
+        HomeRingMode.DAY_REMAINING -> dayRemainingFraction
+        HomeRingMode.DAY_NIGHT_CYCLE -> dayNightFraction
+        HomeRingMode.HABIT_GOAL -> habitRemainingFraction
+    }
+    val singleRingCaption = when (preferences.homeRingMode) {
+        HomeRingMode.BATTERY -> if (isCharging) "⚡ $batteryPercent% Charging" else "$batteryPercent% Battery"
+        HomeRingMode.DAY_REMAINING -> "${clockDisplay.dayRemainingText} left today"
+        HomeRingMode.DAY_NIGHT_CYCLE -> dayNightLabel
+        HomeRingMode.HABIT_GOAL -> if (primaryHabit != null) {
+            "${primaryHabit.title}: ${habitRemainingDays}d left"
+        } else {
+            "Goal Countdown"
+        }
+    }
+
+    // Finger-following drawer & full-screen swipe metrics
+    val swipeThresholdPx = remember(density) { with(density) { 42.dp.toPx() } }
+    val dragRangePx = remember(density, config) {
+        with(density) { (config.screenHeightDp * 0.44f).dp.toPx() }.coerceAtLeast(280f)
+    }
+    val dragRangeXPx = remember(density, config) {
+        with(density) { (config.screenWidthDp * 0.65f).dp.toPx() }.coerceAtLeast(240f)
+    }
     var activeDragY by remember { mutableFloatStateOf(0f) }
     var overscrollAccumulatorY by remember { mutableFloatStateOf(0f) }
+    var nestedDraggingDrawer by remember { mutableStateOf(false) }
+
     val smoothDragY by animateFloatAsState(
-        targetValue = activeDragY.coerceIn(-160f, 160f),
+        targetValue = activeDragY.coerceIn(-120f, 120f),
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium,
@@ -250,9 +319,9 @@ fun HomeScreen(
 
     val rootNestedScrollConnection = remember(
         middleScrollState,
-        overscrollThresholdPx,
-        onSwipeUpGesture,
-        onSwipeDownGesture,
+        preferences.swipeUpGesture,
+        swipeThresholdPx,
+        dragRangePx,
     ) {
         object : NestedScrollConnection {
             override fun onPostScroll(
@@ -261,11 +330,21 @@ fun HomeScreen(
                 source: NestedScrollSource,
             ): Offset {
                 if (source == NestedScrollSource.UserInput && abs(available.y) > 0.5f) {
-                    val atTopPullingDown = !middleScrollState.canScrollBackward && available.y > 0f
                     val atBottomPushingUp = !middleScrollState.canScrollForward && available.y < 0f
-                    if (atTopPullingDown || atBottomPushingUp) {
+                    val atTopPullingDown = !middleScrollState.canScrollBackward && available.y > 0f
+                    if (atBottomPushingUp || atTopPullingDown) {
                         overscrollAccumulatorY += available.y
-                        activeDragY = overscrollAccumulatorY * 0.45f
+                        if (preferences.swipeUpGesture.type == GestureActionType.OPEN_DRAWER &&
+                            overscrollAccumulatorY < -12f
+                        ) {
+                            if (!nestedDraggingDrawer) {
+                                nestedDraggingDrawer = true
+                                onDrawerDragStart(0)
+                            }
+                            onDrawerDragDelta((-overscrollAccumulatorY / dragRangePx).coerceIn(0f, 1f))
+                        } else {
+                            activeDragY = overscrollAccumulatorY * 0.35f
+                        }
                     }
                 }
                 return Offset.Zero
@@ -273,14 +352,19 @@ fun HomeScreen(
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 val triggeredY = overscrollAccumulatorY
+                val wasDraggingDrawer = nestedDraggingDrawer
                 overscrollAccumulatorY = 0f
+                nestedDraggingDrawer = false
                 activeDragY = 0f
-                when {
-                    triggeredY <= -overscrollThresholdPx || available.y < -1200f -> {
-                        if (!middleScrollState.canScrollForward) onSwipeUpGesture()
-                    }
-                    triggeredY >= overscrollThresholdPx || available.y > 1200f -> {
-                        if (!middleScrollState.canScrollBackward) onSwipeDownGesture()
+                if (wasDraggingDrawer) {
+                    val open = (-triggeredY >= swipeThresholdPx) || available.y < -1100f
+                    onDrawerDragEnd(open)
+                } else {
+                    when {
+                        (triggeredY <= -swipeThresholdPx || available.y < -1200f) &&
+                            !middleScrollState.canScrollForward -> onSwipeUpGesture()
+                        (triggeredY >= swipeThresholdPx || available.y > 1200f) &&
+                            !middleScrollState.canScrollBackward -> onSwipeDownGesture()
                     }
                 }
                 return Velocity.Zero
@@ -296,50 +380,88 @@ fun HomeScreen(
         if (!preferences.showHomeWidgets) emptyList() else preferences.hostedWidgets
     }
     val hasWidgetsToDisplay = enabledBuiltInWidgets.isNotEmpty() || hostedWidgets.isNotEmpty()
-
     val glass = LocalLauncherGlass.current
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(launcherBackdropColor(forOverlayDrawerOrScreen = false))
-            .nestedScroll(rootNestedScrollConnection)
-            // Double-tap anywhere to lock (independent pointerInput key so drags remain crisp)
-            .pointerInput(preferences.doubleTapToLock) {
-                detectTapGestures(
-                    onDoubleTap = {
-                        if (preferences.doubleTapToLock) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onDoubleTapLock()
+    val rootGestureModifier = Modifier
+        .pointerInput(preferences.doubleTapToLock) {
+            detectTapGestures(
+                onDoubleTap = {
+                    if (preferences.doubleTapToLock) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onDoubleTapLock()
+                    }
+                },
+            )
+        }
+        .pointerInput(
+            preferences.swipeUpGesture,
+            preferences.swipeDownGesture,
+            preferences.swipeLeftGesture,
+            preferences.swipeRightGesture,
+            dragRangePx,
+            dragRangeXPx,
+        ) {
+            var totalDx = 0f
+            var totalDy = 0f
+            var activeAxis = 0 // 0=unset, 1=vertical, 2=horizontal
+            var drawerOriginActive: Int? = null // 0=Bottom, -1=Left, 1=Right
+            var lastFrac = 0f
+
+            detectDragGestures(
+                onDragStart = {
+                    totalDx = 0f
+                    totalDy = 0f
+                    activeAxis = 0
+                    drawerOriginActive = null
+                    lastFrac = 0f
+                },
+                onDrag = { change, dragAmount ->
+                    totalDx += dragAmount.x
+                    totalDy += dragAmount.y
+                    if (activeAxis == 0 && (abs(totalDx) > 10f || abs(totalDy) > 10f)) {
+                        activeAxis = if (abs(totalDy) >= abs(totalDx)) 1 else 2
+                        val candidateOrigin = when {
+                            activeAxis == 1 && totalDy < 0f &&
+                                preferences.swipeUpGesture.type == GestureActionType.OPEN_DRAWER -> 0
+                            activeAxis == 2 && totalDx < 0f &&
+                                preferences.swipeLeftGesture.type == GestureActionType.OPEN_DRAWER -> 1
+                            activeAxis == 2 && totalDx > 0f &&
+                                preferences.swipeRightGesture.type == GestureActionType.OPEN_DRAWER -> -1
+                            else -> null
                         }
-                    },
-                )
-            }
-            // Root swipe detector works across the ENTIRE screen including exact center!
-            .pointerInput(
-                preferences.swipeUpGesture,
-                preferences.swipeDownGesture,
-                preferences.swipeLeftGesture,
-                preferences.swipeRightGesture,
-            ) {
-                var totalDx = 0f
-                var totalDy = 0f
-                detectDragGestures(
-                    onDragStart = {
-                        totalDx = 0f
-                        totalDy = 0f
-                    },
-                    onDrag = { change, dragAmount ->
-                        totalDx += dragAmount.x
-                        totalDy += dragAmount.y
-                        // Provide smooth visual feedback on vertical drags
-                        if (abs(totalDy) >= abs(totalDx)) {
-                            activeDragY = (totalDy * 0.35f).coerceIn(-140f, 140f)
+                        if (candidateOrigin != null) {
+                            drawerOriginActive = candidateOrigin
+                            onDrawerDragStart(candidateOrigin)
                         }
-                        change.consume()
-                    },
-                    onDragEnd = {
-                        activeDragY = 0f
+                    }
+
+                    val origin = drawerOriginActive
+                    if (origin != null) {
+                        val frac = when (origin) {
+                            0 -> (-totalDy / dragRangePx).coerceIn(0f, 1f)
+                            1 -> (-totalDx / dragRangeXPx).coerceIn(0f, 1f)
+                            else -> (totalDx / dragRangeXPx).coerceIn(0f, 1f)
+                        }
+                        lastFrac = frac
+                        onDrawerDragDelta(frac)
+                    } else if (activeAxis == 1) {
+                        activeDragY = (totalDy * 0.35f).coerceIn(-120f, 120f)
+                    }
+                    change.consume()
+                },
+                onDragEnd = {
+                    activeDragY = 0f
+                    val origin = drawerOriginActive
+                    if (origin != null) {
+                        val shouldOpen = lastFrac >= 0.22f ||
+                            when (origin) {
+                                0 -> -totalDy >= swipeThresholdPx
+                                1 -> -totalDx >= swipeThresholdPx
+                                else -> totalDx >= swipeThresholdPx
+                            }
+                        if (shouldOpen) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onDrawerDragEnd(shouldOpen)
+                    } else {
                         val absDx = abs(totalDx)
                         val absDy = abs(totalDy)
                         when {
@@ -352,27 +474,115 @@ fun HomeScreen(
                                 if (totalDx < 0f) onSwipeLeftGesture() else onSwipeRightGesture()
                             }
                         }
-                    },
-                    onDragCancel = {
-                        activeDragY = 0f
-                        totalDx = 0f
-                        totalDy = 0f
-                    },
-                )
-            }
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 14.dp),
+                    }
+                    drawerOriginActive = null
+                },
+                onDragCancel = {
+                    activeDragY = 0f
+                    if (drawerOriginActive != null) {
+                        onDrawerDragEnd(false)
+                    }
+                    drawerOriginActive = null
+                },
+            )
+        }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(launcherBackdropColor(forOverlayDrawerOrScreen = false))
+            .nestedScroll(rootNestedScrollConnection)
+            .then(rootGestureModifier),
     ) {
+        // Circular Punch-Hole Camera Ring at exact top center (Always / Auto-Hide / Hidden)
+        if (preferences.cameraRingVisibility != CameraRingVisibility.HIDDEN) {
+            val ringVisible = when (preferences.cameraRingVisibility) {
+                CameraRingVisibility.ALWAYS -> true
+                CameraRingVisibility.AUTO_HIDE -> autoHideWoken || cameraHubExpanded
+                CameraRingVisibility.HIDDEN -> false
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val ringColor = MaterialTheme.colorScheme.primary
+                Surface(
+                    onClick = { cameraHubExpanded = !cameraHubExpanded },
+                    shape = CircleShape,
+                    color = if (cameraHubExpanded) {
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
+                    } else {
+                        Color.Transparent
+                    },
+                    border = BorderStroke(
+                        width = if (ringVisible) 1.8.dp else 0.75.dp,
+                        color = ringColor.copy(alpha = if (ringVisible) 0.92f else 0.14f),
+                    ),
+                    modifier = Modifier.size(30.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (isCharging || cameraHubExpanded) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(ringColor),
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = cameraHubExpanded,
+                    enter = fadeIn(tween(160)) + expandVertically(),
+                    exit = fadeOut(tween(140)) + shrinkVertically(),
+                ) {
+                    CameraHoleHubCard(
+                        batteryPercent = batteryPercent,
+                        isCharging = isCharging,
+                        dayRemainingText = clockDisplay.dayRemainingText,
+                        dayRemainingPct = (dayRemainingFraction * 100).roundToInt(),
+                        filteredNotificationsCount = filteredNotificationsCount,
+                        primaryHabitTitle = primaryHabit?.title,
+                        habitDoneToday = habitDoneToday,
+                        visibility = preferences.cameraRingVisibility,
+                        onCycleVisibility = {
+                            val next = when (preferences.cameraRingVisibility) {
+                                CameraRingVisibility.ALWAYS -> CameraRingVisibility.AUTO_HIDE
+                                CameraRingVisibility.AUTO_HIDE -> CameraRingVisibility.HIDDEN
+                                CameraRingVisibility.HIDDEN -> CameraRingVisibility.ALWAYS
+                            }
+                            onCameraRingVisibilityChange(next)
+                            if (next == CameraRingVisibility.HIDDEN) cameraHubExpanded = false
+                        },
+                        onCheckInGoal = onTogglePrimaryHabitToday,
+                        onOpenBlockNow = {
+                            cameraHubExpanded = false
+                            onOpenBlockNow()
+                        },
+                        onClose = { cameraHubExpanded = false },
+                        modifier = Modifier.padding(top = 6.dp, start = 20.dp, end = 20.dp),
+                    )
+                }
+            }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 14.dp)
                 .graphicsLayer {
                     translationY = smoothDragY * 0.45f
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Top Clock + Multi-Ring HUD + Optional Charging Animation
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Spacious Top Clock + Single Clean Progressive Ring (4 Closed Shapes, zero clutter)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -385,59 +595,39 @@ fun HomeScreen(
             ) {
                 HomeClockSection(
                     clockStyle = preferences.clockStyle,
+                    ringShape = preferences.clockRingShape,
                     clockDisplay = clockDisplay,
                     fontScale = preferences.fontSizeScale.multiplier,
-                    activeRings = activeRings,
+                    singleRingFraction = singleRingFraction,
                     isCharging = isCharging && preferences.showChargingAnimation,
                     chargingStyle = preferences.chargingAnimationStyle,
-                    showAnyRing = activeRings.isNotEmpty() || (isCharging && preferences.showChargingAnimation),
                 )
             }
 
-            // Concise stacked active status readouts
-            val statusChips = buildList {
-                if (preferences.showBatteryRing || (isCharging && preferences.showChargingAnimation)) {
-                    add(if (isCharging) "⚡ $batteryPercent% Charging" else "$batteryPercent% Battery")
-                }
-                if (preferences.showDayRemainingRing) {
-                    add("${clockDisplay.dayRemainingText} left today")
-                }
-                if (preferences.showGoalRing && primaryHabit != null) {
-                    add("${primaryHabit.title}: ${habitRemainingDays}d left")
-                }
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Single concise active metric badge below the ring
+            Surface(
+                shape = CircleShape,
+                color = if (glass.isFrostedGlass) {
+                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.46f)
+                } else {
+                    Color.Transparent
+                },
+                border = BorderStroke(
+                    0.8.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f),
+                ),
+            ) {
+                Text(
+                    text = singleRingCaption,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                )
             }
 
-            if (statusChips.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    statusChips.forEach { label ->
-                        Surface(
-                            shape = CircleShape,
-                            color = if (glass.isFrostedGlass) {
-                                MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.42f)
-                            } else {
-                                Color.Transparent
-                            },
-                            border = BorderStroke(
-                                0.8.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f),
-                            ),
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Optional Home Goal Dot Matrix
+            // Optional Home Goal Dot Matrix Card (separate from clock ring)
             if (preferences.showHomeGoalDots && primaryHabit != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 MinimalSectionCard(
@@ -490,7 +680,7 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Middle Pinned Favorites + Resizable Widgets (scrollable ONLY when overflowing so center swipes always work!)
+            // Middle Pinned Favorites + Free-Drag Resizable Widgets (center gestures work seamlessly!)
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -550,12 +740,19 @@ fun HomeScreen(
                 if (hasWidgetsToDisplay) {
                     Spacer(modifier = Modifier.height(14.dp))
                     enabledBuiltInWidgets.forEach { type ->
+                        val fallbackSize = preferences.builtInWidgetSizes[type] ?: WidgetSize.MEDIUM
                         CraftBuiltInWidgetCard(
                             type = type,
                             preferences = preferences,
                             usageSummary = usageSummary,
                             batteryPercent = batteryPercent,
-                            size = preferences.builtInWidgetSizes[type] ?: WidgetSize.MEDIUM,
+                            size = fallbackSize,
+                            widthPercent = preferences.builtInWidgetWidths[type] ?: 1.0f,
+                            customHeightDp = preferences.builtInWidgetHeights[type] ?: fallbackSize.heightDp,
+                            showDragResizeHandle = true,
+                            onDimensionsDragCommit = { w, h ->
+                                onBuiltInWidgetDimensionsChange(type, w, h)
+                            },
                             onTogglePrimaryHabitToday = onTogglePrimaryHabitToday,
                             onOpenHabits = onOpenHabits,
                             onOpenBlockNow = onOpenBlockNow,
@@ -571,12 +768,18 @@ fun HomeScreen(
                             record = record,
                             widgetHostManager = widgetHostManager,
                             monochromeMode = preferences.monochromeMode,
+                            showDragResizeHandle = true,
+                            onDimensionsChange = { w, h ->
+                                onHostedWidgetDimensionsChange(record.appWidgetId, w, h)
+                            },
                             onLongPressResize = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 resizeTarget = HomeResizeTarget.Hosted(
                                     appWidgetId = record.appWidgetId,
                                     label = record.label,
                                     size = record.size,
+                                    widthPercent = record.widthPercent,
+                                    customHeightDp = record.customHeightDp,
                                 )
                             },
                             modifier = Modifier.padding(bottom = 10.dp),
@@ -606,7 +809,6 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.size(48.dp))
                 }
 
-                // Subtle bottom-up drawer pill cue + quick settings long press
                 Surface(
                     shape = CircleShape,
                     color = if (glass.isFrostedGlass) {
@@ -649,6 +851,7 @@ fun HomeScreen(
         }
     }
 
+    // Long-press free custom Width & Height Resize Dialog
     resizeTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { resizeTarget = null },
@@ -661,24 +864,48 @@ fun HomeScreen(
                 Text(label, color = MaterialTheme.colorScheme.onBackground)
             },
             text = {
-                val currentSize = when (target) {
-                    is HomeResizeTarget.BuiltIn -> preferences.builtInWidgetSizes[target.type] ?: WidgetSize.MEDIUM
-                    is HomeResizeTarget.Hosted -> target.size
+                val initW = when (target) {
+                    is HomeResizeTarget.BuiltIn -> preferences.builtInWidgetWidths[target.type] ?: 1.0f
+                    is HomeResizeTarget.Hosted -> target.widthPercent
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val initH = when (target) {
+                    is HomeResizeTarget.BuiltIn ->
+                        preferences.builtInWidgetHeights[target.type]
+                            ?: (preferences.builtInWidgetSizes[target.type] ?: WidgetSize.MEDIUM).heightDp
+                    is HomeResizeTarget.Hosted -> target.customHeightDp
+                }
+                var widthPct by remember(target) { mutableFloatStateOf(initW) }
+                var heightDp by remember(target) { mutableIntStateOf(initH) }
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Choose widget height on Home screen:",
+                        text = "Drag handles on Home OR adjust exact custom dimensions below:",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    WidgetSizePillRow(
-                        selected = currentSize,
-                        onSelect = { chosen ->
+                    WidgetFreeDimensionControls(
+                        widthPercent = widthPct,
+                        heightDp = heightDp,
+                        onDimensionsChange = { w, h ->
+                            widthPct = w
+                            heightDp = h
                             when (target) {
-                                is HomeResizeTarget.BuiltIn -> onBuiltInWidgetSizeChange(target.type, chosen)
-                                is HomeResizeTarget.Hosted -> onHostedWidgetSizeChange(target.appWidgetId, chosen)
+                                is HomeResizeTarget.BuiltIn -> onBuiltInWidgetDimensionsChange(target.type, w, h)
+                                is HomeResizeTarget.Hosted -> onHostedWidgetDimensionsChange(target.appWidgetId, w, h)
                             }
-                            resizeTarget = null
+                        },
+                        onPresetSizeSelect = { preset ->
+                            heightDp = preset.heightDp
+                            when (target) {
+                                is HomeResizeTarget.BuiltIn -> {
+                                    onBuiltInWidgetSizeChange(target.type, preset)
+                                    onBuiltInWidgetDimensionsChange(target.type, widthPct, preset.heightDp)
+                                }
+                                is HomeResizeTarget.Hosted -> {
+                                    onHostedWidgetSizeChange(target.appWidgetId, preset)
+                                    onHostedWidgetDimensionsChange(target.appWidgetId, widthPct, preset.heightDp)
+                                }
+                            }
                         },
                     )
                 }
@@ -706,27 +933,154 @@ fun HomeScreen(
 }
 
 @Composable
+private fun CameraHoleHubCard(
+    batteryPercent: Int,
+    isCharging: Boolean,
+    dayRemainingText: String,
+    dayRemainingPct: Int,
+    filteredNotificationsCount: Int,
+    primaryHabitTitle: String?,
+    habitDoneToday: Boolean,
+    visibility: CameraRingVisibility,
+    onCycleVisibility: () -> Unit,
+    onCheckInGoal: () -> Unit,
+    onOpenBlockNow: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+        modifier = modifier.width(292.dp),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "CAMERA HUB",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = if (isCharging) "⚡ $batteryPercent%" else "BAT $batteryPercent%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "$dayRemainingPct% day remaining · $dayRemainingText",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = "Filtered notifications: $filteredNotificationsCount",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (primaryHabitTitle != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = primaryHabitTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Surface(
+                        onClick = onCheckInGoal,
+                        shape = CircleShape,
+                        color = if (habitDoneToday) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    ) {
+                        Text(
+                            text = if (habitDoneToday) "DONE ✓" else "CHECK IN",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (habitDoneToday) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    onClick = onCycleVisibility,
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Text(
+                        text = "Ring: ${visibility.label.substringBefore(" (")}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Block",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenBlockNow)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                    Text(
+                        text = "Close",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onClose)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HomeClockSection(
     clockStyle: ClockStyle,
+    ringShape: ClockRingShape,
     clockDisplay: LauncherUtils.FormattedClock,
     fontScale: Float,
-    activeRings: List<Float>,
+    singleRingFraction: Float,
     isCharging: Boolean,
     chargingStyle: ChargingAnimationStyle,
-    showAnyRing: Boolean,
 ) {
-    val ringColor = MaterialTheme.colorScheme.onBackground
+    val ringColor = MaterialTheme.colorScheme.primary
+    val textColor = MaterialTheme.colorScheme.onBackground
     val trackColor = MaterialTheme.colorScheme.outlineVariant
 
     val infiniteTransition = rememberInfiniteTransition(label = "charging_ring_anim")
-    val animPhase by infiniteTransition.animateFloat(
+    val animFraction by infiniteTransition.animateFloat(
         initialValue = 0f,
-        targetValue = 360f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 3600, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
-        label = "charging_phase_deg",
+        label = "charging_orbit_frac",
     )
     val pulseProgress by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -738,79 +1092,80 @@ private fun HomeClockSection(
         label = "charging_pulse",
     )
 
-    val useCircleFrame = clockStyle == ClockStyle.MINIMAL_RING ||
-        clockStyle == ClockStyle.ARC_SECONDS ||
-        activeRings.size >= 2 ||
-        (isCharging && chargingStyle != ChargingAnimationStyle.NONE)
+    val useFramedRing = clockStyle == ClockStyle.MINIMAL_RING ||
+        clockStyle == ClockStyle.ARC_SECONDS
 
-    if (useCircleFrame) {
-        val diameter = if (activeRings.size >= 3) 202.dp else 188.dp
+    if (useFramedRing) {
+        val (boxW, boxH) = when (ringShape) {
+            ClockRingShape.CIRCLE -> 222.dp to 222.dp
+            ClockRingShape.HORIZONTAL_CAPSULE -> 266.dp to 124.dp
+            ClockRingShape.SMOOTH_OVAL -> 256.dp to 156.dp
+            ClockRingShape.WIDE_STADIUM -> 282.dp to 114.dp
+        }
         Box(
-            modifier = Modifier.size(diameter),
+            modifier = Modifier.size(width = boxW, height = boxH),
             contentAlignment = Alignment.Center,
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val baseRadius = (size.minDimension / 2f) - 10.dp.toPx()
+                val inset = 9.dp.toPx()
+                val rect = Rect(
+                    left = inset,
+                    top = inset,
+                    right = size.width - inset,
+                    bottom = size.height - inset,
+                )
+                val closedPath = buildClosedClockwisePath(ringShape, rect)
+                val androidPath = closedPath.asAndroidPath()
+                val measure = PathMeasure(androidPath, false)
+                val pathLen = measure.length
 
-                if (showAnyRing) {
-                    val fractions = if (activeRings.isNotEmpty()) activeRings else listOf(1f)
-                    fractions.forEachIndexed { idx, fraction ->
-                        val stepDp = when (fractions.size) {
-                            1 -> 0f
-                            else -> idx * 7.dp.toPx()
-                        }
-                        val ringRadius = (baseRadius - stepDp).coerceAtLeast(36.dp.toPx())
-                        val strokePx = when (idx) {
-                            0 -> 2.8.dp.toPx()
-                            1 -> 2.2.dp.toPx()
-                            else -> 1.8.dp.toPx()
-                        }
-                        val alpha = when (idx) {
-                            0 -> 1f
-                            1 -> 0.78f
-                            else -> 0.60f
-                        }
-                        val arcTopLeft = Offset(center.x - ringRadius, center.y - ringRadius)
-                        val arcSize = Size(ringRadius * 2f, ringRadius * 2f)
-
-                        drawCircle(
-                            color = trackColor.copy(alpha = 0.28f),
-                            radius = ringRadius,
-                            center = center,
-                            style = Stroke(width = strokePx),
-                        )
-                        drawArc(
-                            color = ringColor.copy(alpha = alpha),
-                            startAngle = -90f,
-                            sweepAngle = (360f * fraction.coerceIn(0f, 1f)).coerceAtLeast(2f),
-                            useCenter = false,
-                            topLeft = arcTopLeft,
-                            size = arcSize,
-                            style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                        )
-                    }
-                } else {
-                    drawCircle(
-                        color = trackColor.copy(alpha = 0.45f),
-                        radius = baseRadius,
-                        center = center,
-                        style = Stroke(width = 1.6.dp.toPx()),
+                // Breathing charging outer glow if BREATHING_GLOW active
+                if (isCharging && chargingStyle == ChargingAnimationStyle.BREATHING_GLOW) {
+                    drawPath(
+                        path = closedPath,
+                        color = ringColor.copy(alpha = 0.14f + pulseProgress * 0.34f),
+                        style = Stroke(width = (5.0f + pulseProgress * 3.5f).dp.toPx(), cap = StrokeCap.Round),
                     )
                 }
 
-                // Live charging overlay animation on outer ring
-                if (isCharging && chargingStyle != ChargingAnimationStyle.NONE) {
-                    drawChargingOverlay(
-                        style = chargingStyle,
-                        outerRadius = baseRadius,
-                        phaseDeg = animPhase,
-                        pulse = pulseProgress,
+                // Subtle closed base track
+                drawPath(
+                    path = closedPath,
+                    color = trackColor.copy(alpha = 0.34f),
+                    style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round),
+                )
+
+                // Exact single continuous progress arc via PathMeasure (zero cutouts, zero overlaps)
+                val clamped = singleRingFraction.coerceIn(0.015f, 1f)
+                val segAndroid = android.graphics.Path()
+                measure.getSegment(0f, pathLen * clamped, segAndroid, true)
+                drawPath(
+                    path = segAndroid.asComposePath(),
+                    color = ringColor,
+                    style = Stroke(width = 3.0.dp.toPx(), cap = StrokeCap.Round),
+                )
+
+                // Clean orbital dot without any extra partial overlapping rings
+                if (isCharging && chargingStyle == ChargingAnimationStyle.CLEAN_ORBIT && pathLen > 1f) {
+                    val pos = FloatArray(2)
+                    measure.getPosTan(pathLen * animFraction, pos, null)
+                    drawCircle(
+                        color = ringColor.copy(alpha = 0.35f),
+                        radius = 7.dp.toPx(),
+                        center = Offset(pos[0], pos[1]),
+                    )
+                    drawCircle(
                         color = ringColor,
+                        radius = 4.2.dp.toPx(),
+                        center = Offset(pos[0], pos[1]),
                     )
                 }
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            ) {
                 val timeLabel = if (clockStyle == ClockStyle.ARC_SECONDS) {
                     "${clockDisplay.timeText}:${clockDisplay.secondsText}"
                 } else {
@@ -819,10 +1174,16 @@ private fun HomeClockSection(
                 Text(
                     text = timeLabel,
                     style = MaterialTheme.typography.displayLarge.copy(
-                        fontSize = ((if (clockStyle == ClockStyle.ARC_SECONDS) 34f else 42f) * fontScale).sp,
+                        fontSize = (
+                            when {
+                                clockStyle == ClockStyle.ARC_SECONDS -> 32f
+                                ringShape == ClockRingShape.WIDE_STADIUM || ringShape == ClockRingShape.HORIZONTAL_CAPSULE -> 36f
+                                else -> 44f
+                            } * fontScale
+                        ).sp,
                         fontWeight = FontWeight.Light,
                     ),
-                    color = ringColor,
+                    color = textColor,
                 )
                 if (clockDisplay.periodText != null) {
                     Text(
@@ -832,19 +1193,19 @@ private fun HomeClockSection(
                     )
                 }
                 if (clockDisplay.dateText.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = clockDisplay.dateText,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 18.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
     } else {
-        // Alternative minimalist typography / framed clock styles when single/no ring requested
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -860,7 +1221,7 @@ private fun HomeClockSection(
                             fontWeight = FontWeight.Bold,
                             lineHeight = (54f * fontScale).sp,
                         ),
-                        color = ringColor,
+                        color = textColor,
                     )
                     Text(
                         text = clockDisplay.minutesText,
@@ -885,7 +1246,7 @@ private fun HomeClockSection(
                                 fontFamily = FontFamily.Serif,
                                 fontWeight = FontWeight.Normal,
                             ),
-                            color = ringColor,
+                            color = textColor,
                         )
                         if (clockDisplay.periodText != null) {
                             Text(
@@ -914,7 +1275,7 @@ private fun HomeClockSection(
                                 fontSize = (34f * fontScale).sp,
                                 fontWeight = FontWeight.Normal,
                             ),
-                            color = ringColor,
+                            color = textColor,
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
                         )
                     }
@@ -927,7 +1288,7 @@ private fun HomeClockSection(
                             fontSize = (50f * fontScale).sp,
                             fontWeight = FontWeight.Thin,
                         ),
-                        color = ringColor,
+                        color = textColor,
                     )
                 }
             }
@@ -942,143 +1303,80 @@ private fun HomeClockSection(
                 )
             }
 
-            // Thin horizontal bar indicator if a single ring is active in non-ring clock mode
-            if (activeRings.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Canvas(
-                    modifier = Modifier
-                        .width(120.dp)
-                        .height(3.dp),
-                ) {
-                    drawLine(
-                        color = trackColor.copy(alpha = 0.35f),
-                        start = Offset(0f, size.height / 2f),
-                        end = Offset(size.width, size.height / 2f),
-                        strokeWidth = size.height,
-                    )
-                    drawLine(
-                        color = ringColor,
-                        start = Offset(0f, size.height / 2f),
-                        end = Offset(size.width * activeRings.first().coerceIn(0f, 1f), size.height / 2f),
-                        strokeWidth = size.height,
-                    )
-                }
+            Spacer(modifier = Modifier.height(8.dp))
+            Canvas(
+                modifier = Modifier
+                    .width(120.dp)
+                    .height(3.dp),
+            ) {
+                drawLine(
+                    color = trackColor.copy(alpha = 0.35f),
+                    start = Offset(0f, size.height / 2f),
+                    end = Offset(size.width, size.height / 2f),
+                    strokeWidth = size.height,
+                )
+                drawLine(
+                    color = ringColor,
+                    start = Offset(0f, size.height / 2f),
+                    end = Offset(size.width * singleRingFraction.coerceIn(0f, 1f), size.height / 2f),
+                    strokeWidth = size.height,
+                )
             }
         }
     }
 }
 
-private fun DrawScope.drawChargingOverlay(
-    style: ChargingAnimationStyle,
-    outerRadius: Float,
-    phaseDeg: Float,
-    pulse: Float,
-    color: Color,
-) {
-    when (style) {
-        ChargingAnimationStyle.SNAKE_EATER -> {
-            // Target food pellets distributed around the ring every 30 degrees
-            val pelletCount = 12
-            val stepDeg = 360f / pelletCount
-            val headAngleDeg = -90f + phaseDeg
-            val snakeBodyLenDeg = 58f
-
-            for (i in 0 until pelletCount) {
-                val dotAngleDeg = -90f + i * stepDeg
-                // Shortest signed distance ahead of the snake head along clockwise travel [0..360)
-                val aheadDist = ((dotAngleDeg - headAngleDeg) % 360f + 360f) % 360f
-                // Only draw food dots ahead of head and outside tail shadow (so eaten dots vanish right into mouth!)
-                if (aheadDist in 6f..(360f - snakeBodyLenDeg - 14f)) {
-                    val rad = (dotAngleDeg * PI / 180.0)
-                    val dotPos = Offset(
-                        x = center.x + (outerRadius * cos(rad)).toFloat(),
-                        y = center.y + (outerRadius * sin(rad)).toFloat(),
-                    )
-                    // Subtle shrink pulse right before being eaten
-                    val nearMouthScale = if (aheadDist < 24f) 1.25f else 0.9f
-                    drawCircle(
-                        color = color.copy(alpha = 0.85f),
-                        radius = 2.4.dp.toPx() * nearMouthScale,
-                        center = dotPos,
-                    )
-                }
-            }
-
-            // Draw segmented slithering snake body gliding smoothly along the ring
-            val segmentCount = 8
-            val snakeWavePhase = (phaseDeg / 360f) * (PI * 8.0)
-            for (seg in segmentCount - 1 downTo 0) {
-                val frac = seg.toFloat() / (segmentCount - 1).toFloat() // 0 = head, 1 = tail
-                val segAngleDeg = headAngleDeg - frac * snakeBodyLenDeg
-                val wiggleOffset = (sin(snakeWavePhase - frac * 4.5) * 2.4.dp.toPx() * frac).toFloat()
-                val segRadius = outerRadius + wiggleOffset
-                val rad = segAngleDeg * PI / 180.0
-                val segCenter = Offset(
-                    x = center.x + (segRadius * cos(rad)).toFloat(),
-                    y = center.y + (segRadius * sin(rad)).toFloat(),
-                )
-                val bodySizePx = ((1f - frac * 0.55f) * 3.8.dp.toPx()).coerceAtLeast(1.6.dp.toPx())
-                drawCircle(
-                    color = color.copy(alpha = (1f - frac * 0.35f).coerceIn(0.4f, 1f)),
-                    radius = bodySizePx,
-                    center = segCenter,
-                )
+/**
+ * Builds a smooth closed clockwise Path starting at top-center (12 o'clock)
+ * for all 4 closed clock ring shapes with ZERO cutouts.
+ */
+private fun buildClosedClockwisePath(
+    shape: ClockRingShape,
+    bounds: Rect,
+): Path {
+    val cx = bounds.center.x
+    val w = bounds.width
+    val h = bounds.height
+    return when (shape) {
+        ClockRingShape.CIRCLE -> {
+            val r = minOf(w, h) / 2f
+            val sq = Rect(cx - r, bounds.center.y - r, cx + r, bounds.center.y + r)
+            Path().apply {
+                addArc(sq, startAngleDegrees = -90f, sweepAngleDegrees = 359.9f)
             }
         }
-
-        ChargingAnimationStyle.ORBIT_PULSE -> {
-            val arcTopLeft = Offset(center.x - outerRadius, center.y - outerRadius)
-            val arcSize = Size(outerRadius * 2f, outerRadius * 2f)
-            val sweep = 52f
-            val start = -90f + phaseDeg
-            drawArc(
-                color = color,
-                startAngle = start,
-                sweepAngle = sweep,
-                useCenter = false,
-                topLeft = arcTopLeft,
-                size = arcSize,
-                style = Stroke(width = 4.2.dp.toPx(), cap = StrokeCap.Round),
-            )
-            val headRad = (start + sweep) * PI / 180.0
-            drawCircle(
-                color = color,
-                radius = 4.2.dp.toPx(),
-                center = Offset(
-                    x = center.x + (outerRadius * cos(headRad)).toFloat(),
-                    y = center.y + (outerRadius * sin(headRad)).toFloat(),
-                ),
-            )
-        }
-
-        ChargingAnimationStyle.BREATHING_GLOW -> {
-            drawCircle(
-                color = color.copy(alpha = 0.16f + pulse * 0.42f),
-                radius = outerRadius + (1.5f + pulse * 2.5f).dp.toPx(),
-                center = center,
-                style = Stroke(width = (2.2f + pulse * 2.6f).dp.toPx()),
-            )
-        }
-
-        ChargingAnimationStyle.PARTICLE_STREAM -> {
-            val sparks = 7
-            for (i in 0 until sparks) {
-                val angle = -90f + phaseDeg - i * 16f
-                val rad = angle * PI / 180.0
-                val pt = Offset(
-                    x = center.x + (outerRadius * cos(rad)).toFloat(),
-                    y = center.y + (outerRadius * sin(rad)).toFloat(),
-                )
-                val alpha = (1f - i / sparks.toFloat()).coerceIn(0.2f, 1f)
-                val radiusPx = ((1f - i * 0.1f) * 3.4.dp.toPx()).coerceAtLeast(1.4.dp.toPx())
-                drawCircle(
-                    color = color.copy(alpha = alpha),
-                    radius = radiusPx,
-                    center = pt,
-                )
+        ClockRingShape.SMOOTH_OVAL -> {
+            Path().apply {
+                addArc(bounds, startAngleDegrees = -90f, sweepAngleDegrees = 359.9f)
             }
         }
-
-        ChargingAnimationStyle.NONE -> Unit
+        ClockRingShape.HORIZONTAL_CAPSULE,
+        ClockRingShape.WIDE_STADIUM,
+        -> {
+            val r = (h / 2f).coerceAtMost(w / 2f)
+            val leftCenter = bounds.left + r
+            val rightCenter = bounds.right - r
+            val top = bounds.top
+            val bottom = bounds.bottom
+            Path().apply {
+                moveTo(cx, top)
+                lineTo(rightCenter, top)
+                arcTo(
+                    rect = Rect(rightCenter - r, top, bounds.right, bottom),
+                    startAngleDegrees = -90f,
+                    sweepAngleDegrees = 180f,
+                    forceMoveTo = false,
+                )
+                lineTo(leftCenter, bottom)
+                arcTo(
+                    rect = Rect(bounds.left, top, leftCenter + r, bottom),
+                    startAngleDegrees = 90f,
+                    sweepAngleDegrees = 180f,
+                    forceMoveTo = false,
+                )
+                lineTo(cx, top)
+                close()
+            }
+        }
     }
 }

@@ -24,8 +24,10 @@ import com.minimalistic.craftlauncher.data.model.ThemeMode
 data class LauncherGlassState(
     val hasWallpaper: Boolean = false,
     val glassEnabled: Boolean = false,
+    val glassBlurIntensity: Float = 0.65f,
+    val isPureBlackTheme: Boolean = false,
 ) {
-    val isFrostedGlass: Boolean get() = hasWallpaper && glassEnabled
+    val isFrostedGlass: Boolean get() = hasWallpaper && glassEnabled && glassBlurIntensity > 0.02f
 }
 
 val LocalLauncherGlass = staticCompositionLocalOf { LauncherGlassState() }
@@ -36,10 +38,15 @@ fun launcherBackdropColor(forOverlayDrawerOrScreen: Boolean = false): Color {
     val base = MaterialTheme.colorScheme.background
     return when {
         glass.isFrostedGlass -> {
-            if (forOverlayDrawerOrScreen) base.copy(alpha = 0.36f) else base.copy(alpha = 0.14f)
+            if (forOverlayDrawerOrScreen) {
+                val veilAlpha = (0.44f + glass.glassBlurIntensity * 0.30f).coerceIn(0.42f, 0.78f)
+                base.copy(alpha = veilAlpha)
+            } else {
+                base.copy(alpha = 0.08f)
+            }
         }
         glass.hasWallpaper -> {
-            if (forOverlayDrawerOrScreen) base.copy(alpha = 0.56f) else base.copy(alpha = 0.24f)
+            if (forOverlayDrawerOrScreen) base.copy(alpha = 0.68f) else base.copy(alpha = 0.14f)
         }
         else -> base
     }
@@ -258,21 +265,87 @@ private fun buildCustomColorScheme(bgArgb: Long, accentArgb: Long): Pair<ColorSc
     return scheme to bgLight
 }
 
+private val AuroraDarkColorScheme = darkColorScheme(
+    primary = AuroraDarkAccent,
+    onPrimary = AuroraDarkBg,
+    primaryContainer = AuroraDarkSurfaceHigh,
+    onPrimaryContainer = AuroraDarkOnBg,
+    secondary = AuroraDarkMuted,
+    onSecondary = AuroraDarkBg,
+    secondaryContainer = AuroraDarkSurface,
+    onSecondaryContainer = AuroraDarkOnBg,
+    error = OledError,
+    onError = OledBlack,
+    errorContainer = OledErrorContainer,
+    onErrorContainer = OledError,
+    background = AuroraDarkBg,
+    onBackground = AuroraDarkOnBg,
+    surface = AuroraDarkBg,
+    onSurface = AuroraDarkOnBg,
+    surfaceVariant = AuroraDarkSurface,
+    onSurfaceVariant = AuroraDarkMuted,
+    outline = AuroraDarkAccent,
+    outlineVariant = AuroraDarkHairline,
+    surfaceContainerLowest = AuroraDarkBg,
+    surfaceContainerLow = AuroraDarkSurfaceLow,
+    surfaceContainer = AuroraDarkSurface,
+    surfaceContainerHigh = AuroraDarkSurfaceHigh,
+    surfaceContainerHighest = AuroraDarkSurfaceHigh,
+)
+
+private val AuroraLightColorScheme = lightColorScheme(
+    primary = AuroraLightAccent,
+    onPrimary = Color.White,
+    primaryContainer = AuroraLightSurfaceHigh,
+    onPrimaryContainer = AuroraLightOnBg,
+    secondary = AuroraLightMuted,
+    onSecondary = Color.White,
+    secondaryContainer = AuroraLightSurface,
+    onSecondaryContainer = AuroraLightOnBg,
+    error = LightError,
+    onError = Color.White,
+    errorContainer = LightErrorContainer,
+    onErrorContainer = LightError,
+    background = AuroraLightBg,
+    onBackground = AuroraLightOnBg,
+    surface = AuroraLightBg,
+    onSurface = AuroraLightOnBg,
+    surfaceVariant = AuroraLightSurface,
+    onSurfaceVariant = AuroraLightMuted,
+    outline = AuroraLightAccent,
+    outlineVariant = AuroraLightHairline,
+    surfaceContainerLowest = AuroraLightBg,
+    surfaceContainerLow = AuroraLightSurfaceLow,
+    surfaceContainer = AuroraLightSurface,
+    surfaceContainerHigh = AuroraLightSurfaceHigh,
+    surfaceContainerHighest = AuroraLightSurfaceHigh,
+)
+
 @Composable
 fun MinimalisticCraftLauncherTheme(
-    themeMode: ThemeMode = ThemeMode.OLED_BLACK,
+    themeMode: ThemeMode = ThemeMode.AURORA_DARK,
     customBgColorArgb: Long = 0xFF0A0D10L,
-    customAccentColorArgb: Long = 0xFFFFFFFFL,
+    customAccentColorArgb: Long = 0xFFA9E6C4L,
     hasWallpaper: Boolean = false,
+    hasCustomImage: Boolean = false,
     glassEffectEnabled: Boolean = true,
+    glassBlurIntensity: Float = 0.65f,
     monochromeMode: Boolean = false,
     fontSizeScale: FontSizeScale = FontSizeScale.MEDIUM,
-    fontFamily: FontFamilyOption = FontFamilyOption.SANS_SERIF,
+    fontFamily: FontFamilyOption = FontFamilyOption.NOTHING_DOT,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
     val useLightBars: Boolean
     val baseColorScheme = when (themeMode) {
+        ThemeMode.AURORA_DARK -> {
+            useLightBars = false
+            AuroraDarkColorScheme
+        }
+        ThemeMode.AURORA_LIGHT -> {
+            useLightBars = true
+            AuroraLightColorScheme
+        }
         ThemeMode.OLED_BLACK -> {
             useLightBars = false
             OledBlackColorScheme
@@ -296,10 +369,10 @@ fun MinimalisticCraftLauncherTheme(
         ThemeMode.SYSTEM -> {
             if (systemDark) {
                 useLightBars = false
-                OledBlackColorScheme
+                AuroraDarkColorScheme
             } else {
                 useLightBars = true
-                LightPaperColorScheme
+                AuroraLightColorScheme
             }
         }
         ThemeMode.CUSTOM -> {
@@ -316,15 +389,18 @@ fun MinimalisticCraftLauncherTheme(
             val window = (view.context as? Activity)?.window
             if (window != null) {
                 val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = useLightBars && !hasWallpaper
-                controller.isAppearanceLightNavigationBars = useLightBars && !hasWallpaper
+                controller.isAppearanceLightStatusBars = useLightBars && !hasCustomImage
+                controller.isAppearanceLightNavigationBars = useLightBars && !hasCustomImage
             }
         }
     }
 
+    val isPureBlack = monochromeMode || themeMode == ThemeMode.OLED_BLACK
     val glassState = LauncherGlassState(
         hasWallpaper = hasWallpaper,
         glassEnabled = glassEffectEnabled,
+        glassBlurIntensity = glassBlurIntensity.coerceIn(0f, 1f),
+        isPureBlackTheme = isPureBlack,
     )
 
     CompositionLocalProvider(LocalLauncherGlass provides glassState) {

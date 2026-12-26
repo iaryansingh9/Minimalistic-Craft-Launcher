@@ -7,11 +7,15 @@ import com.minimalistic.craftlauncher.data.model.AppInfo
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
 import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
+import com.minimalistic.craftlauncher.data.model.CameraRingVisibility
 import com.minimalistic.craftlauncher.data.model.ChargingAnimationStyle
 import com.minimalistic.craftlauncher.data.model.ClockFormat
+import com.minimalistic.craftlauncher.data.model.ClockRingShape
 import com.minimalistic.craftlauncher.data.model.ClockStyle
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
+import com.minimalistic.craftlauncher.data.model.DrawerLayoutMode
 import com.minimalistic.craftlauncher.data.model.FilteredNotificationItem
+import com.minimalistic.craftlauncher.data.model.FloatingBarStyle
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
 import com.minimalistic.craftlauncher.data.model.GestureAction
@@ -24,12 +28,14 @@ import com.minimalistic.craftlauncher.data.model.PermissionStatus
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
 import com.minimalistic.craftlauncher.data.model.UsageAnalyticsSummary
+import com.minimalistic.craftlauncher.data.model.WallpaperPreset
 import com.minimalistic.craftlauncher.data.model.WidgetSize
 import com.minimalistic.craftlauncher.data.repository.AppsRepository
 import com.minimalistic.craftlauncher.data.repository.PreferencesRepository
 import com.minimalistic.craftlauncher.data.repository.UsageStatsRepository
 import com.minimalistic.craftlauncher.service.WellbeingRuntimeState
 import com.minimalistic.craftlauncher.util.LauncherUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +48,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 class LauncherViewModel(
@@ -494,7 +501,14 @@ class LauncherViewModel(
 
     // Display, Home & Gesture Preferences
     fun setGridColumns(columns: Int) = viewModelScope.launch { preferencesRepository.setGridColumns(columns) }
+    fun setDrawerLayoutMode(mode: DrawerLayoutMode) = viewModelScope.launch { preferencesRepository.setDrawerLayoutMode(mode) }
+    fun setDrawerIconSizeDp(sizeDp: Int) = viewModelScope.launch { preferencesRepository.setDrawerIconSizeDp(sizeDp) }
+    fun setShowDrawerRecentApps(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowDrawerRecentApps(show) }
+    fun setShowDrawerFavoriteApps(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowDrawerFavoriteApps(show) }
     fun setThemeMode(themeMode: ThemeMode) = viewModelScope.launch { preferencesRepository.setThemeMode(themeMode) }
+    fun setWallpaperPreset(preset: WallpaperPreset) = viewModelScope.launch { preferencesRepository.setWallpaperPreset(preset) }
+    fun setLiveWallpaperEnabled(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setLiveWallpaperEnabled(enabled) }
+    fun setGlassBlurIntensity(intensity: Float) = viewModelScope.launch { preferencesRepository.setGlassBlurIntensity(intensity) }
     fun setCustomThemeColors(bgColorArgb: Long, accentColorArgb: Long) = viewModelScope.launch {
         preferencesRepository.setCustomThemeColors(bgColorArgb, accentColorArgb)
     }
@@ -504,12 +518,29 @@ class LauncherViewModel(
     fun setGlassEffectEnabled(enabled: Boolean) = viewModelScope.launch {
         preferencesRepository.setGlassEffectEnabled(enabled)
     }
-    fun setMonochromeMode(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setMonochromeMode(enabled) }
+    fun setMonochromeMode(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.setMonochromeMode(enabled)
+        val systemApplied = appsRepository.setSystemGrayscaleIfPermitted(enabled)
+        if (enabled && !systemApplied) {
+            _events.tryEmit(
+                LauncherEvent.ShowMessage(
+                    "Launcher monochrome on. For all apps, tap Color Correction or grant WRITE_SECURE_SETTINGS via ADB.",
+                ),
+            )
+        }
+    }
+    fun openColorCorrectionSettings() {
+        if (!appsRepository.openColorCorrectionSettings()) {
+            _events.tryEmit(LauncherEvent.ShowMessage("Open system Settings → Accessibility → Color correction"))
+        }
+    }
+    fun hasWriteSecureSettingsPermission(): Boolean = appsRepository.hasWriteSecureSettingsPermission()
     fun setShowDrawerAppIcons(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowDrawerAppIcons(show) }
     fun setFontSizeScale(scale: FontSizeScale) = viewModelScope.launch { preferencesRepository.setFontSizeScale(scale) }
     fun setFontFamily(fontFamily: FontFamilyOption) = viewModelScope.launch { preferencesRepository.setFontFamily(fontFamily) }
     fun setClockFormat(clockFormat: ClockFormat) = viewModelScope.launch { preferencesRepository.setClockFormat(clockFormat) }
     fun setClockStyle(clockStyle: ClockStyle) = viewModelScope.launch { preferencesRepository.setClockStyle(clockStyle) }
+    fun setClockRingShape(shape: ClockRingShape) = viewModelScope.launch { preferencesRepository.setClockRingShape(shape) }
     fun setHomeRingMode(mode: HomeRingMode) = viewModelScope.launch { preferencesRepository.setHomeRingMode(mode) }
     fun setShowBatteryRing(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowBatteryRing(show) }
     fun setShowDayRemainingRing(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowDayRemainingRing(show) }
@@ -522,7 +553,27 @@ class LauncherViewModel(
     fun setShowDockLabels(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowDockLabels(show) }
     fun setAutoFocusSearch(autoFocus: Boolean) = viewModelScope.launch { preferencesRepository.setAutoFocusSearch(autoFocus) }
     fun setShowChargingAnimation(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowChargingAnimation(show) }
-    fun setMatchingLockScreenBackground(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setMatchingLockScreenBackground(enabled) }
+    fun setMatchingLockScreenBackground(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.setMatchingLockScreenBackground(enabled)
+        if (enabled) {
+            val ok = withContext(Dispatchers.IO) {
+                appsRepository.applyMatchingLockScreenWallpaper(uiState.value.preferences.copy(matchingLockScreenBackground = true))
+            }
+            if (!ok) {
+                _events.tryEmit(LauncherEvent.ShowMessage("Saved preference. Some ROMs require applying via system Wallpaper picker."))
+            }
+        }
+    }
+    fun applyMatchingLockScreenWallpaperNow() = viewModelScope.launch {
+        val ok = withContext(Dispatchers.IO) {
+            appsRepository.applyMatchingLockScreenWallpaper(uiState.value.preferences)
+        }
+        _events.tryEmit(
+            LauncherEvent.ShowMessage(
+                if (ok) "Lock screen wallpaper synced with current theme!" else "Unable to sync directly — use system Wallpaper picker on this device.",
+            ),
+        )
+    }
     fun setPhoneShortcutPackage(pkg: String) = viewModelScope.launch { preferencesRepository.setPhoneShortcutPackage(pkg) }
     fun setCameraShortcutPackage(pkg: String) = viewModelScope.launch { preferencesRepository.setCameraShortcutPackage(pkg) }
     fun setAlarmShortcutPackage(pkg: String) = viewModelScope.launch { preferencesRepository.setAlarmShortcutPackage(pkg) }
@@ -534,9 +585,13 @@ class LauncherViewModel(
     fun setSwipeRightGesture(action: GestureAction) = viewModelScope.launch { preferencesRepository.setSwipeRightGesture(action) }
     fun setDoubleTapToLock(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setDoubleTapToLock(enabled) }
 
-    // Mindful Launch Delay & In-App Time Reminder
+    // Camera Ring & Mindful Launch Delay / In-App Time Reminder
+    fun setCameraRingVisibility(visibility: CameraRingVisibility) = viewModelScope.launch {
+        preferencesRepository.setCameraRingVisibility(visibility)
+    }
     fun setInAppReminderActive(active: Boolean) = viewModelScope.launch { preferencesRepository.setInAppReminderActive(active) }
     fun setFloatingProgressBar(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setFloatingProgressBar(enabled) }
+    fun setFloatingBarStyle(style: FloatingBarStyle) = viewModelScope.launch { preferencesRepository.setFloatingBarStyle(style) }
     fun setFloatingProgressBarAllApps(allApps: Boolean) = viewModelScope.launch { preferencesRepository.setFloatingProgressBarAllApps(allApps) }
     fun setMindfulLaunchDelayEnabled(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setMindfulLaunchDelayEnabled(enabled) }
     fun setMindfulDelaySeconds(seconds: Int) = viewModelScope.launch { preferencesRepository.setMindfulDelaySeconds(seconds) }
@@ -611,21 +666,27 @@ class LauncherViewModel(
         appsRepository.launchPackage(packageName)
     }
 
-    // Habit Tracker
+    // Habit / Goal Tracker
     fun upsertHabit(habit: HabitEntry) = viewModelScope.launch { preferencesRepository.upsertHabit(habit) }
     fun toggleHabitDate(habitId: String, isoDate: String) = viewModelScope.launch { preferencesRepository.toggleHabitDate(habitId, isoDate) }
     fun setPrimaryHabit(habitId: String) = viewModelScope.launch { preferencesRepository.setPrimaryHabit(habitId) }
     fun deleteHabit(habitId: String) = viewModelScope.launch { preferencesRepository.deleteHabit(habitId) }
 
-    // Home Widgets
+    // Home Widgets (including free custom width & height resize)
     fun setShowHomeWidgets(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowHomeWidgets(show) }
     fun toggleBuiltInWidget(type: BuiltInWidgetType) = viewModelScope.launch { preferencesRepository.toggleBuiltInWidget(type) }
     fun setBuiltInWidgetSize(type: BuiltInWidgetType, size: WidgetSize) = viewModelScope.launch {
         preferencesRepository.setBuiltInWidgetSize(type, size)
     }
+    fun setBuiltInWidgetDimensions(type: BuiltInWidgetType, widthPercent: Float, heightDp: Int) = viewModelScope.launch {
+        preferencesRepository.setBuiltInWidgetDimensions(type, widthPercent, heightDp)
+    }
     fun addHostedWidget(widget: HostedWidgetRecord) = viewModelScope.launch { preferencesRepository.addHostedWidget(widget) }
     fun setHostedWidgetSize(appWidgetId: Int, size: WidgetSize) = viewModelScope.launch {
         preferencesRepository.setHostedWidgetSize(appWidgetId, size)
+    }
+    fun setHostedWidgetDimensions(appWidgetId: Int, widthPercent: Float, heightDp: Int) = viewModelScope.launch {
+        preferencesRepository.setHostedWidgetDimensions(appWidgetId, widthPercent, heightDp)
     }
     fun removeHostedWidget(appWidgetId: Int) = viewModelScope.launch { preferencesRepository.removeHostedWidget(appWidgetId) }
 

@@ -56,10 +56,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.minimalistic.craftlauncher.R
 import com.minimalistic.craftlauncher.data.model.AppInfo
+import com.minimalistic.craftlauncher.data.model.CameraRingVisibility
 import com.minimalistic.craftlauncher.data.model.ChargingAnimationStyle
 import com.minimalistic.craftlauncher.data.model.ClockFormat
+import com.minimalistic.craftlauncher.data.model.ClockRingShape
 import com.minimalistic.craftlauncher.data.model.ClockStyle
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
+import com.minimalistic.craftlauncher.data.model.DrawerLayoutMode
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
 import com.minimalistic.craftlauncher.data.model.GestureAction
@@ -67,12 +70,14 @@ import com.minimalistic.craftlauncher.data.model.GestureActionType
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.PermissionStatus
 import com.minimalistic.craftlauncher.data.model.ThemeMode
+import com.minimalistic.craftlauncher.data.model.WallpaperPreset
 import com.minimalistic.craftlauncher.ui.components.MinimalSectionCard
 import com.minimalistic.craftlauncher.ui.components.MinimalSwitchRow
 import com.minimalistic.craftlauncher.ui.components.MinimalTopBar
 import com.minimalistic.craftlauncher.ui.launcher.LauncherSubScreen
 import com.minimalistic.craftlauncher.ui.theme.LocalLauncherGlass
 import com.minimalistic.craftlauncher.ui.theme.launcherBackdropColor
+import kotlin.math.roundToInt
 
 private enum class SettingsDialogState {
     PHONE_SHORTCUT,
@@ -80,9 +85,13 @@ private enum class SettingsDialogState {
     ALARM_SHORTCUT,
     TIME_FORMAT,
     CLOCK_STYLE,
+    CLOCK_RING_SHAPE,
+    CAMERA_RING_VISIBILITY,
+    DRAWER_LAYOUT_MODE,
     DATE_FORMAT,
     CHARGING_STYLE,
     HIDDEN_APPS,
+    WALLPAPER_PRESET,
     THEME_MODE,
     CUSTOM_THEME_COLORS,
     FONT_SIZE,
@@ -104,17 +113,28 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onNavigateSubScreen: (LauncherSubScreen) -> Unit,
     onShowDrawerAppIconsChange: (Boolean) -> Unit,
+    onDrawerLayoutModeChange: (DrawerLayoutMode) -> Unit = {},
+    onGridColumnsChange: (Int) -> Unit = {},
+    onDrawerIconSizeDpChange: (Int) -> Unit = {},
+    onShowDrawerRecentAppsChange: (Boolean) -> Unit = {},
+    onShowDrawerFavoriteAppsChange: (Boolean) -> Unit = {},
     onMonochromeModeChange: (Boolean) -> Unit,
+    onOpenColorCorrectionSettings: () -> Unit = {},
     onPhoneShortcutChange: (String) -> Unit,
     onCameraShortcutChange: (String) -> Unit,
     onAlarmShortcutChange: (String) -> Unit,
     onClockFormatChange: (ClockFormat) -> Unit,
     onClockStyleChange: (ClockStyle) -> Unit,
+    onClockRingShapeChange: (ClockRingShape) -> Unit = {},
+    onCameraRingVisibilityChange: (CameraRingVisibility) -> Unit = {},
     onDateFormatChange: (DateFormatStyle) -> Unit,
     onChargingAnimationChange: (Boolean) -> Unit,
     onChargingAnimationStyleChange: (ChargingAnimationStyle) -> Unit,
     onToggleHiddenApp: (String) -> Unit,
     onAutoFocusSearchChange: (Boolean) -> Unit,
+    onWallpaperPresetChange: (WallpaperPreset) -> Unit = {},
+    onLiveWallpaperChange: (Boolean) -> Unit = {},
+    onGlassBlurIntensityChange: (Float) -> Unit = {},
     onThemeModeChange: (ThemeMode) -> Unit,
     onCustomThemeColorsChange: (Long, Long) -> Unit,
     onPickCustomWallpaper: () -> Unit,
@@ -123,6 +143,7 @@ fun SettingsScreen(
     onFontSizeScaleChange: (FontSizeScale) -> Unit,
     onFontFamilyChange: (FontFamilyOption) -> Unit,
     onMatchingLockScreenChange: (Boolean) -> Unit,
+    onApplyMatchingLockScreenNow: () -> Unit = {},
     onSwipeUpGestureChange: (GestureAction) -> Unit,
     onSwipeDownGestureChange: (GestureAction) -> Unit,
     onSwipeLeftGestureChange: (GestureAction) -> Unit,
@@ -160,21 +181,14 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Core Launcher & Wellbeing Controls (App Drawer Icons prominent at top!)
+            // Core Digital Wellbeing Controls (single clean placement; drawer toggles inside Home Settings)
             item {
                 MinimalSectionCard {
-                    MinimalSwitchRow(
-                        title = "Show app icons in drawer",
-                        subtitle = "Display line-by-line app icons beside app names (off = pure text)",
-                        checked = preferences.showDrawerAppIcons,
-                        onCheckedChange = onShowDrawerAppIconsChange,
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsNavRow(
                         iconRes = R.drawable.ic_timer,
                         title = "In-app time reminder",
                         subtitle = if (preferences.inAppReminderActive) {
-                            "Limit ${preferences.reminderIntervalMinutes}m · delay ${preferences.mindfulDelaySeconds}s"
+                            "${preferences.floatingBarStyle.label} · limit ${preferences.reminderIntervalMinutes}m"
                         } else {
                             "Paused"
                         },
@@ -208,16 +222,45 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MinimalSwitchRow(
                         title = "Monochrome mode",
-                        subtitle = "Grayscale launcher palette & app icons",
+                        subtitle = "Pure B&W launcher & tries system grayscale across apps",
                         checked = preferences.monochromeMode,
                         onCheckedChange = onMonochromeModeChange,
                     )
+                    if (preferences.monochromeMode) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Force grayscale in other apps:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Surface(
+                                onClick = onOpenColorCorrectionSettings,
+                                shape = CircleShape,
+                                color = Color.Transparent,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            ) {
+                                Text(
+                                    text = "SYSTEM GRAYSCALE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsNavRow(
                         iconRes = R.drawable.ic_shorts,
                         title = "Block opening short videos",
                         subtitle = if (preferences.shortVideosMasterEnabled) {
-                            "Blocking Reels / Shorts / Spotlight locally"
+                            "Blocking Shorts / Reels (long videos allowed)"
                         } else {
                             "Disabled"
                         },
@@ -234,31 +277,99 @@ fun SettingsScreen(
                     SettingsNavRow(
                         iconRes = R.drawable.ic_habit,
                         title = "Goal tracker & dot matrix",
-                        subtitle = "1–3650d goals, Home dot matrix & simultaneous rings",
+                        subtitle = "1–3650d goals, 365d year/24h dots & clean single clock ring",
                         onClick = { onNavigateSubScreen(LauncherSubScreen.HABIT_TRACKER) },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsNavRow(
                         iconRes = R.drawable.ic_widgets,
-                        title = "Widgets & resizing",
-                        subtitle = "Craft OLED cards, Screen Usage Today & Android widgets",
+                        title = "Widgets & free resizing",
+                        subtitle = "Drag-resizable Craft OLED cards & Android widgets",
                         onClick = { onNavigateSubScreen(LauncherSubScreen.WIDGETS_MANAGER) },
                     )
                 }
             }
 
-            // Expandable Home Screen section
+            // Expandable Home Screen & Drawer Architecture section
             item {
                 ExpandableSettingsSection(
-                    title = "Home screen",
+                    title = "Home screen & drawer",
                     expanded = homeExpanded,
                     onToggle = { homeExpanded = !homeExpanded },
                 ) {
+                    SettingsValueRow(
+                        title = "Drawer layout style",
+                        value = preferences.drawerLayoutMode.label,
+                        onClick = { activeDialog = SettingsDialogState.DRAWER_LAYOUT_MODE },
+                    )
+                    if (preferences.drawerLayoutMode == DrawerLayoutMode.GRID_COLUMNS) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Columns:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            listOf(3, 4, 5).forEach { cols ->
+                                val selected = preferences.gridColumns == cols
+                                Surface(
+                                    onClick = { onGridColumnsChange(cols) },
+                                    shape = CircleShape,
+                                    color = if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                ) {
+                                    Text(
+                                        text = "${cols}×",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MinimalSwitchRow(
-                        title = "Show app icons in drawer",
-                        subtitle = "Display app icons inline beside text labels",
+                        title = "Show app icons in classic drawer",
+                        subtitle = "Inline app icons in text list (off = pure minimalist text)",
                         checked = preferences.showDrawerAppIcons,
                         onCheckedChange = onShowDrawerAppIconsChange,
+                    )
+                    if (preferences.showDrawerAppIcons || preferences.drawerLayoutMode != DrawerLayoutMode.CLASSIC_TEXT_LIST) {
+                        Text(
+                            text = "Drawer icon size: ${preferences.drawerIconSizeDp}dp",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Slider(
+                            value = preferences.drawerIconSizeDp.toFloat(),
+                            onValueChange = { onDrawerIconSizeDpChange(it.roundToInt()) },
+                            valueRange = 22f..52f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.onBackground,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
+                            ),
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MinimalSwitchRow(
+                        title = "Show Favorites section in drawer",
+                        subtitle = "Pin quick favorite apps card above A–Z list",
+                        checked = preferences.showDrawerFavoriteApps,
+                        onCheckedChange = onShowDrawerFavoriteAppsChange,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MinimalSwitchRow(
+                        title = "Show Recently installed in drawer",
+                        subtitle = "Turn off to keep A–Z list extra minimal",
+                        checked = preferences.showDrawerRecentApps,
+                        onCheckedChange = onShowDrawerRecentAppsChange,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsValueRow(
@@ -285,16 +396,22 @@ fun SettingsScreen(
                         onClick = { activeDialog = SettingsDialogState.CLOCK_STYLE },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    val enabledRingsSummary = listOfNotNull(
-                        if (preferences.showBatteryRing) "Battery" else null,
-                        if (preferences.showDayRemainingRing) "Day" else null,
-                        if (preferences.showGoalRing) "Goal" else null,
-                        if (preferences.showHomeGoalDots) "Dots" else null,
-                    ).joinToString(" + ").ifBlank { "Off" }
                     SettingsValueRow(
-                        title = "Home rings & goal dots",
-                        value = enabledRingsSummary,
+                        title = "Clock ring shape",
+                        value = preferences.clockRingShape.label,
+                        onClick = { activeDialog = SettingsDialogState.CLOCK_RING_SHAPE },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Clock ring metric & goal dots",
+                        value = preferences.homeRingMode.label,
                         onClick = { onNavigateSubScreen(LauncherSubScreen.HABIT_TRACKER) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Punch-hole camera ring",
+                        value = preferences.cameraRingVisibility.label,
+                        onClick = { activeDialog = SettingsDialogState.CAMERA_RING_VISIBILITY },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsValueRow(
@@ -315,7 +432,7 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MinimalSwitchRow(
                         title = "Charging animation",
-                        subtitle = "Animate outer ring while charger is connected",
+                        subtitle = "Clean glow or orbit along active clock shape",
                         checked = preferences.showChargingAnimation,
                         onCheckedChange = onChargingAnimationChange,
                     )
@@ -341,13 +458,30 @@ fun SettingsScreen(
                 }
             }
 
-            // Expandable Display section (Custom colors + 4K Wallpaper + Glass Effect)
+            // Expandable Display, Wallpaper & Liquid Glass section
             item {
                 ExpandableSettingsSection(
                     title = "Display, wallpaper & glass",
                     expanded = displayExpanded,
                     onToggle = { displayExpanded = !displayExpanded },
                 ) {
+                    SettingsValueRow(
+                        title = "Built-in wallpaper look",
+                        value = preferences.wallpaperPreset.label,
+                        onClick = { activeDialog = SettingsDialogState.WALLPAPER_PRESET },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (preferences.wallpaperPreset == WallpaperPreset.AURORA_DARK ||
+                        preferences.wallpaperPreset == WallpaperPreset.AURORA_LIGHT
+                    ) {
+                        MinimalSwitchRow(
+                            title = "Live animated Aurora motion",
+                            subtitle = "Gently flowing color folds (turn off for crisp static Aurora)",
+                            checked = preferences.liveWallpaperEnabled,
+                            onCheckedChange = onLiveWallpaperChange,
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
                     SettingsValueRow(
                         title = "Color theme",
                         value = preferences.themeMode.label,
@@ -364,8 +498,8 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsValueRow(
-                        title = "Custom wallpaper (4K image)",
-                        value = if (preferences.customWallpaperPath != null) "Active · Tap to change" else "None (solid theme)",
+                        title = "Custom wallpaper (4K photo)",
+                        value = if (preferences.customWallpaperPath != null) "Active · Tap to change" else "Pick image from device",
                         onClick = onPickCustomWallpaper,
                     )
                     if (preferences.customWallpaperPath != null) {
@@ -382,7 +516,7 @@ fun SettingsScreen(
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             ) {
                                 Text(
-                                    text = "REMOVE WALLPAPER",
+                                    text = "REMOVE CUSTOM PHOTO",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -392,15 +526,28 @@ fun SettingsScreen(
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MinimalSwitchRow(
-                        title = "Glass effect over wallpaper",
-                        subtitle = if (preferences.customWallpaperPath != null) {
-                            "Frosted translucent cards & blur across drawer and settings"
-                        } else {
-                            "Pick a custom wallpaper above to see live frosted glass"
-                        },
+                        title = "Liquid glass blur over wallpaper",
+                        subtitle = "Blurs Aurora / wallpaper in Drawer & Settings (zero Home bleed)",
                         checked = preferences.glassEffectEnabled,
                         onCheckedChange = onGlassEffectChange,
                     )
+                    if (preferences.glassEffectEnabled) {
+                        Text(
+                            text = "Glass blur intensity: ${(preferences.glassBlurIntensity * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Slider(
+                            value = preferences.glassBlurIntensity,
+                            onValueChange = onGlassBlurIntensityChange,
+                            valueRange = 0f..1f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.onBackground,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
+                            ),
+                        )
+                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsValueRow(
                         title = "Font size",
@@ -409,16 +556,37 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsValueRow(
-                        title = "Font",
+                        title = "Font family",
                         value = preferences.fontFamily.label,
                         onClick = { activeDialog = SettingsDialogState.FONT_FAMILY },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MinimalSwitchRow(
                         title = "Matching lock screen background",
+                        subtitle = "Sync lock screen wallpaper automatically with current theme",
                         checked = preferences.matchingLockScreenBackground,
                         onCheckedChange = onMatchingLockScreenChange,
                     )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Surface(
+                            onClick = onApplyMatchingLockScreenNow,
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Text(
+                                text = "SYNC LOCK SCREEN NOW",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -493,7 +661,7 @@ fun SettingsScreen(
                     SettingsNavRow(
                         iconRes = R.drawable.ic_info,
                         title = "About ${stringResource(R.string.app_name)}",
-                        subtitle = "v${stringResource(R.string.app_version)} · 100% offline & zero internet",
+                        subtitle = "v${stringResource(R.string.app_version)} · Developed by Aryan Singh (@iaryansingh9)",
                         onClick = { activeDialog = SettingsDialogState.ABOUT },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -562,6 +730,39 @@ fun SettingsScreen(
             },
         )
 
+        SettingsDialogState.CLOCK_RING_SHAPE -> RadioChooserDialog(
+            title = "Clock ring shape",
+            options = ClockRingShape.entries.map { it to it.label },
+            selected = preferences.clockRingShape,
+            onDismiss = { activeDialog = null },
+            onSelect = {
+                onClockRingShapeChange(it)
+                activeDialog = null
+            },
+        )
+
+        SettingsDialogState.CAMERA_RING_VISIBILITY -> RadioChooserDialog(
+            title = "Punch-hole camera ring",
+            options = CameraRingVisibility.entries.map { it to it.label },
+            selected = preferences.cameraRingVisibility,
+            onDismiss = { activeDialog = null },
+            onSelect = {
+                onCameraRingVisibilityChange(it)
+                activeDialog = null
+            },
+        )
+
+        SettingsDialogState.DRAWER_LAYOUT_MODE -> RadioChooserDialog(
+            title = "Drawer layout style",
+            options = DrawerLayoutMode.entries.map { it to it.label },
+            selected = preferences.drawerLayoutMode,
+            onDismiss = { activeDialog = null },
+            onSelect = {
+                onDrawerLayoutModeChange(it)
+                activeDialog = null
+            },
+        )
+
         SettingsDialogState.TIME_FORMAT -> RadioChooserDialog(
             title = "Time format",
             options = listOf(
@@ -606,13 +807,40 @@ fun SettingsScreen(
             onDismiss = { activeDialog = null },
         )
 
+        SettingsDialogState.WALLPAPER_PRESET -> RadioChooserDialog(
+            title = "Built-in wallpaper look",
+            options = WallpaperPreset.entries.map { it to "${it.label} — ${it.subtitle}" },
+            selected = preferences.wallpaperPreset,
+            onDismiss = { activeDialog = null },
+            onSelect = { preset ->
+                onWallpaperPresetChange(preset)
+                when (preset) {
+                    WallpaperPreset.AURORA_DARK -> onThemeModeChange(ThemeMode.AURORA_DARK)
+                    WallpaperPreset.AURORA_LIGHT -> onThemeModeChange(ThemeMode.AURORA_LIGHT)
+                    WallpaperPreset.PURE_BLACK -> onThemeModeChange(ThemeMode.OLED_BLACK)
+                    WallpaperPreset.CUSTOM_IMAGE -> {
+                        if (preferences.customWallpaperPath == null) {
+                            onPickCustomWallpaper()
+                        }
+                    }
+                }
+                activeDialog = null
+            },
+        )
+
         SettingsDialogState.THEME_MODE -> RadioChooserDialog(
             title = "Color theme",
             options = ThemeMode.entries.map { it to it.label },
             selected = preferences.themeMode,
             onDismiss = { activeDialog = null },
-            onSelect = {
-                onThemeModeChange(it)
+            onSelect = { mode ->
+                onThemeModeChange(mode)
+                when (mode) {
+                    ThemeMode.AURORA_DARK -> onWallpaperPresetChange(WallpaperPreset.AURORA_DARK)
+                    ThemeMode.AURORA_LIGHT -> onWallpaperPresetChange(WallpaperPreset.AURORA_LIGHT)
+                    ThemeMode.OLED_BLACK -> onWallpaperPresetChange(WallpaperPreset.PURE_BLACK)
+                    else -> Unit
+                }
                 activeDialog = null
             },
         )
@@ -701,7 +929,7 @@ fun SettingsScreen(
             },
             text = {
                 Text(
-                    text = "Version ${stringResource(R.string.app_version)}\n\nBuilt with Kotlin, Jetpack Compose, DataStore, and zero internet permissions. All Screen Time trends, Goal trackers, Mindful delays, Short video blockers, and Notification filters operate 100% locally on your device.",
+                    text = "Version ${stringResource(R.string.app_version)}\nDeveloped by Aryan Singh (@iaryansingh9)\n\nBuilt with Kotlin, Jetpack Compose, DataStore, and zero internet permissions. All Screen Time trends, Goal trackers, Mindful delays, Short video blockers, and Notification filters operate 100% locally on your device.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -11,6 +11,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,11 +36,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,7 +55,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,10 +81,12 @@ import com.minimalistic.craftlauncher.util.AppWidgetHostManager
 import com.minimalistic.craftlauncher.util.LauncherUtils
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 @Composable
 fun HomeWidgetsScreen(
@@ -87,9 +98,11 @@ fun HomeWidgetsScreen(
     onShowHomeWidgetsChange: (Boolean) -> Unit,
     onToggleBuiltInWidget: (BuiltInWidgetType) -> Unit,
     onBuiltInWidgetSizeChange: (BuiltInWidgetType, WidgetSize) -> Unit = { _, _ -> },
+    onBuiltInWidgetDimensionsChange: (BuiltInWidgetType, Float, Int) -> Unit = { _, _, _ -> },
     onRequestAddAndroidWidget: (AppWidgetProviderInfo) -> Unit,
     onRemoveHostedWidget: (Int) -> Unit,
     onHostedWidgetSizeChange: (Int, WidgetSize) -> Unit = { _, _ -> },
+    onHostedWidgetDimensionsChange: (Int, Float, Int) -> Unit = { _, _, _ -> },
     onTogglePrimaryHabitToday: () -> Unit,
     onOpenHabits: () -> Unit,
     onOpenBlockNow: () -> Unit,
@@ -135,7 +148,7 @@ fun HomeWidgetsScreen(
 
             item {
                 Text(
-                    text = "CRAFT OLED WIDGETS & SIZE",
+                    text = "CRAFT OLED WIDGETS & FREE RESIZE",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -147,6 +160,8 @@ fun HomeWidgetsScreen(
                     BuiltInWidgetType.entries.forEachIndexed { idx, widgetType ->
                         val enabled = widgetType in preferences.enabledBuiltInWidgets
                         val currentSize = preferences.builtInWidgetSizes[widgetType] ?: WidgetSize.MEDIUM
+                        val widthPct = preferences.builtInWidgetWidths[widgetType] ?: 1.0f
+                        val heightDp = preferences.builtInWidgetHeights[widgetType] ?: currentSize.heightDp
                         Column(modifier = Modifier.fillMaxWidth()) {
                             MinimalSwitchRow(
                                 title = widgetType.label,
@@ -154,9 +169,16 @@ fun HomeWidgetsScreen(
                                 checked = enabled,
                                 onCheckedChange = { onToggleBuiltInWidget(widgetType) },
                             )
-                            WidgetSizePillRow(
-                                selected = currentSize,
-                                onSelect = { newSize -> onBuiltInWidgetSizeChange(widgetType, newSize) },
+                            WidgetFreeDimensionControls(
+                                widthPercent = widthPct,
+                                heightDp = heightDp,
+                                onDimensionsChange = { w, h ->
+                                    onBuiltInWidgetDimensionsChange(widgetType, w, h)
+                                },
+                                onPresetSizeSelect = { preset ->
+                                    onBuiltInWidgetSizeChange(widgetType, preset)
+                                    onBuiltInWidgetDimensionsChange(widgetType, widthPct, preset.heightDp)
+                                },
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                         }
@@ -169,7 +191,7 @@ fun HomeWidgetsScreen(
 
             item {
                 Text(
-                    text = "LIVE PREVIEW (RESIZABLE)",
+                    text = "LIVE PREVIEW (DRAG HANDLE TO RESIZE)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -177,12 +199,17 @@ fun HomeWidgetsScreen(
             }
 
             items(BuiltInWidgetType.entries.toList(), key = { it.name }) { type ->
+                val defaultHeight = (preferences.builtInWidgetSizes[type] ?: WidgetSize.MEDIUM).heightDp
                 CraftBuiltInWidgetCard(
                     type = type,
                     preferences = preferences,
                     usageSummary = usageSummary,
                     batteryPercent = batteryPercent,
                     size = preferences.builtInWidgetSizes[type] ?: WidgetSize.MEDIUM,
+                    widthPercent = preferences.builtInWidgetWidths[type] ?: 1.0f,
+                    customHeightDp = preferences.builtInWidgetHeights[type] ?: defaultHeight,
+                    showDragResizeHandle = true,
+                    onDimensionsDragCommit = { w, h -> onBuiltInWidgetDimensionsChange(type, w, h) },
                     onTogglePrimaryHabitToday = onTogglePrimaryHabitToday,
                     onOpenHabits = onOpenHabits,
                     onOpenBlockNow = onOpenBlockNow,
@@ -240,6 +267,10 @@ fun HomeWidgetsScreen(
                         monochromeMode = preferences.monochromeMode,
                         onRemove = { onRemoveHostedWidget(hosted.appWidgetId) },
                         onSizeChange = { newSize -> onHostedWidgetSizeChange(hosted.appWidgetId, newSize) },
+                        showDragResizeHandle = true,
+                        onDimensionsChange = { w, h ->
+                            onHostedWidgetDimensionsChange(hosted.appWidgetId, w, h)
+                        },
                     )
                 }
 
@@ -270,6 +301,99 @@ fun HomeWidgetsScreen(
 }
 
 @Composable
+fun WidgetFreeDimensionControls(
+    widthPercent: Float,
+    heightDp: Int,
+    onDimensionsChange: (Float, Int) -> Unit,
+    onPresetSizeSelect: ((WidgetSize) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val clampedW = widthPercent.coerceIn(0.55f, 1.0f)
+    val clampedH = heightDp.coerceIn(72, 340)
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Custom Size: ${(clampedW * 100).roundToInt()}% W × ${clampedH}dp H",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (onPresetSizeSelect != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WidgetSize.entries.forEach { preset ->
+                        Surface(
+                            onClick = { onPresetSizeSelect(preset) },
+                            shape = CircleShape,
+                            color = if (kotlin.math.abs(clampedH - preset.heightDp) <= 10) {
+                                MaterialTheme.colorScheme.onBackground
+                            } else {
+                                Color.Transparent
+                            },
+                            border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Text(
+                                text = preset.label.first().toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (kotlin.math.abs(clampedH - preset.heightDp) <= 10) {
+                                    MaterialTheme.colorScheme.background
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Width ${(clampedW * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = clampedW,
+                    onValueChange = { onDimensionsChange(it.coerceIn(0.55f, 1.0f), clampedH) },
+                    valueRange = 0.55f..1.0f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.onBackground,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                        inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Height ${clampedH}dp",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = clampedH.toFloat(),
+                    onValueChange = { onDimensionsChange(clampedW, it.roundToInt().coerceIn(72, 340)) },
+                    valueRange = 72f..340f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.onBackground,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                        inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun WidgetSizePillRow(
     selected: WidgetSize,
     onSelect: (WidgetSize) -> Unit,
@@ -281,7 +405,7 @@ fun WidgetSizePillRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "Size:",
+            text = "Preset:",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -321,6 +445,10 @@ fun CraftBuiltInWidgetCard(
     onOpenBlockNow: () -> Unit,
     modifier: Modifier = Modifier,
     size: WidgetSize = preferences.builtInWidgetSizes[type] ?: WidgetSize.MEDIUM,
+    widthPercent: Float = preferences.builtInWidgetWidths[type] ?: 1.0f,
+    customHeightDp: Int = preferences.builtInWidgetHeights[type] ?: size.heightDp,
+    showDragResizeHandle: Boolean = false,
+    onDimensionsDragCommit: ((Float, Int) -> Unit)? = null,
     onLongPressResize: (() -> Unit)? = null,
 ) {
     val today = remember { LocalDate.now() }
@@ -334,8 +462,19 @@ fun CraftBuiltInWidgetCard(
         )
     }
 
+    var liveWidthPct by remember(widthPercent) { mutableFloatStateOf(widthPercent.coerceIn(0.55f, 1.0f)) }
+    var liveHeightDp by remember(customHeightDp) { mutableIntStateOf(customHeightDp.coerceIn(72, 340)) }
+    var parentWidthPx by remember { mutableIntStateOf(1080) }
+    val density = LocalDensity.current
+    var dotViewTab by remember { mutableIntStateOf(0) } // 0=Goal, 1=Year 365d, 2=Day 24h
+
+    val sizedModifier = modifier
+        .onSizeChanged { if (it.width > 0) parentWidthPx = it.width }
+        .fillMaxWidth(liveWidthPct)
+        .heightIn(min = liveHeightDp.dp)
+
     val cardModifier = if (onLongPressResize != null) {
-        modifier
+        sizedModifier
             .clip(RoundedCornerShape(20.dp))
             .combinedClickable(
                 onClick = {
@@ -348,98 +487,133 @@ fun CraftBuiltInWidgetCard(
                 onLongClick = onLongPressResize,
             )
     } else {
-        modifier
+        sizedModifier
     }
 
-    MinimalSectionCard(modifier = cardModifier) {
-        when (type) {
-            BuiltInWidgetType.HABIT_COUNTDOWN -> {
-                val primary = preferences.habits.firstOrNull { it.isPrimary } ?: preferences.habits.firstOrNull()
-                val elapsedDays = remember(primary, todayIso) {
-                    computeWidgetGoalElapsedDays(primary, today)
-                }
-                val targetDays = (primary?.targetDays ?: 30).coerceAtLeast(1)
-                val remainingDays = (targetDays - elapsedDays).coerceAtLeast(0)
-                val doneToday = primary?.isCompletedOn(todayIso) == true
+    Box(modifier = Modifier.fillMaxWidth()) {
+        MinimalSectionCard(modifier = cardModifier) {
+            when (type) {
+                BuiltInWidgetType.HABIT_COUNTDOWN -> {
+                    val primary = preferences.habits.firstOrNull { it.isPrimary } ?: preferences.habits.firstOrNull()
+                    val elapsedDays = remember(primary, todayIso) {
+                        computeWidgetGoalElapsedDays(primary, today)
+                    }
+                    val targetDays = (primary?.targetDays ?: 30).coerceAtLeast(1)
+                    val remainingDays = (targetDays - elapsedDays).coerceAtLeast(0)
+                    val doneToday = primary?.isCompletedOn(todayIso) == true
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenHabits),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = primary?.title ?: "Set a Goal Tracker",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (primary != null) {
-                                "${elapsedDays}d spent · ${remainingDays}d remaining of ${targetDays}d"
-                            } else {
-                                "Tap to start a 30d or 365d goal"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (primary != null) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            onClick = onTogglePrimaryHabitToday,
-                            shape = CircleShape,
-                            color = if (doneToday) MaterialTheme.colorScheme.onBackground else Color.Transparent,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenHabits),
                         ) {
                             Text(
-                                text = if (doneToday) "DONE ✓" else "CHECK IN",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (doneToday) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                text = when (dotViewTab) {
+                                    1 -> "Year ${today.year} Dots"
+                                    2 -> "Today 24h Dots"
+                                    else -> primary?.title ?: "Set a Goal Tracker"
+                                },
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = when (dotViewTab) {
+                                    1 -> "Day ${today.dayOfYear}/${today.lengthOfYear()} · ${today.lengthOfYear() - today.dayOfYear}d left"
+                                    2 -> clock.dayRemainingText + " left today"
+                                    else -> if (primary != null) {
+                                        "${elapsedDays}d spent · ${remainingDays}d remaining of ${targetDays}d"
+                                    } else {
+                                        "Tap to start a 30d or 365d goal"
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOf(0 to "Goal", 1 to "Yr", 2 to "24h").forEach { (idx, label) ->
+                                val selected = dotViewTab == idx
+                                Surface(
+                                    onClick = { dotViewTab = idx },
+                                    shape = CircleShape,
+                                    color = if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent,
+                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                            if (dotViewTab == 0 && primary != null) {
+                                Surface(
+                                    onClick = onTogglePrimaryHabitToday,
+                                    shape = CircleShape,
+                                    color = if (doneToday) MaterialTheme.colorScheme.onBackground else Color.Transparent,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                ) {
+                                    Text(
+                                        text = if (doneToday) "✓" else "CHECK",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (doneToday) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
-                }
 
-                if (primary != null) {
-                    Spacer(modifier = Modifier.height(if (size == WidgetSize.COMPACT) 8.dp else 10.dp))
-                    WidgetGoalDotMatrix(
-                        totalDays = targetDays,
-                        elapsedDays = elapsedDays,
-                        maxRows = when (size) {
-                            WidgetSize.COMPACT -> 2
-                            WidgetSize.MEDIUM -> 5
-                            WidgetSize.LARGE -> 10
-                        },
-                    )
-                    if (!doneToday && size != WidgetSize.COMPACT) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Surface(
-                            onClick = onTogglePrimaryHabitToday,
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
-                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = "Oh, you messed up! Complete today's goal to stay on track.",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val dynamicRows = ((liveHeightDp - 56) / 14).coerceIn(2, 12)
+                    when (dotViewTab) {
+                        1 -> WidgetGoalDotMatrix(
+                            totalDays = today.lengthOfYear(),
+                            elapsedDays = today.dayOfYear,
+                            maxRows = dynamicRows,
+                        )
+                        2 -> WidgetGoalDotMatrix(
+                            totalDays = 24,
+                            elapsedDays = LocalTime.now().hour,
+                            maxRows = 3,
+                        )
+                        else -> if (primary != null) {
+                            WidgetGoalDotMatrix(
+                                totalDays = targetDays,
+                                elapsedDays = elapsedDays,
+                                maxRows = dynamicRows,
                             )
+                            if (!doneToday && liveHeightDp >= 120) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Surface(
+                                    onClick = onTogglePrimaryHabitToday,
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = "Oh, you messed up! Complete today's goal to stay on track.",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
 
             BuiltInWidgetType.BATTERY_AND_DAY -> {
                 Row(
@@ -530,13 +704,13 @@ fun CraftBuiltInWidgetCard(
                     }
                 }
 
-                if (size != WidgetSize.COMPACT && usageSummary.hasPermission && usageSummary.todayApps.isNotEmpty()) {
+                if (liveHeightDp >= 120 && usageSummary.hasPermission && usageSummary.todayApps.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(10.dp))
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(modifier = Modifier.height(8.dp))
-                    val limitCount = if (size == WidgetSize.LARGE) 4 else 2
+                    val limitCount = if (liveHeightDp >= 195) 4 else 2
                     val maxAppMs = max(1L, usageSummary.todayApps.first().totalTimeMs)
-                    val fillColor = MaterialTheme.colorScheme.onBackground
+                    val fillColor = MaterialTheme.colorScheme.primary
                     val trackColor = MaterialTheme.colorScheme.outlineVariant
                     usageSummary.todayApps.take(limitCount).forEachIndexed { idx, appStat ->
                         MetricProgressRow(
@@ -553,6 +727,65 @@ fun CraftBuiltInWidgetCard(
                 }
             }
         }
+    }
+
+        if (showDragResizeHandle && onDimensionsDragCommit != null) {
+            WidgetDragResizeHandle(
+                currentWidthPct = liveWidthPct,
+                currentHeightDp = liveHeightDp,
+                parentWidthPx = parentWidthPx,
+                onDrag = { w, h ->
+                    liveWidthPct = w
+                    liveHeightDp = h
+                },
+                onDragCommit = {
+                    onDimensionsDragCommit(liveWidthPct, liveHeightDp)
+                },
+                modifier = Modifier.align(Alignment.BottomEnd),
+            )
+        }
+    }
+}
+
+@Composable
+fun WidgetDragResizeHandle(
+    currentWidthPct: Float,
+    currentHeightDp: Int,
+    parentWidthPx: Int,
+    onDrag: (Float, Int) -> Unit,
+    onDragCommit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val currentWState = androidx.compose.runtime.rememberUpdatedState(currentWidthPct)
+    val currentHState = androidx.compose.runtime.rememberUpdatedState(currentHeightDp)
+    val parentWState = androidx.compose.runtime.rememberUpdatedState(parentWidthPx)
+
+    Surface(
+        shape = RoundedCornerShape(topStart = 12.dp, bottomEnd = 18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+        modifier = modifier
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragEnd = { onDragCommit() },
+                    onDragCancel = { onDragCommit() },
+                ) { change, dragAmount ->
+                    change.consume()
+                    val pw = parentWState.value.coerceAtLeast(360).toFloat()
+                    val nextW = (currentWState.value + dragAmount.x / pw).coerceIn(0.55f, 1.0f)
+                    val deltaHeightDp = with(density) { dragAmount.y.toDp().value }
+                    val nextH = (currentHState.value + deltaHeightDp).roundToInt().coerceIn(72, 340)
+                    onDrag(nextW, nextH)
+                }
+            },
+    ) {
+        Text(
+            text = "⤢ ${currentHState.value}dp",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
 }
 
@@ -607,7 +840,7 @@ private fun MetricProgressRow(
 }
 
 /**
- * Pure OLED matrix of dots representing elapsed/spent days (off/dim outline) vs remaining active days (bright crisp dots).
+ * Pure OLED & Aurora dot matrix with spacious separation between dots.
  */
 @Composable
 fun WidgetGoalDotMatrix(
@@ -618,10 +851,10 @@ fun WidgetGoalDotMatrix(
 ) {
     val safeTotal = totalDays.coerceAtLeast(1)
     val columns = when {
-        safeTotal <= 14 -> safeTotal
-        safeTotal <= 45 -> 15
-        safeTotal <= 120 -> 20
-        else -> 26
+        safeTotal <= 12 -> safeTotal
+        safeTotal <= 36 -> 9
+        safeTotal <= 100 -> 14
+        else -> 19
     }
     val maxCapacity = columns * maxRows
     val groupSize = if (safeTotal > maxCapacity) ceil(safeTotal.toFloat() / maxCapacity.toFloat()).toInt().coerceAtLeast(1) else 1
@@ -629,11 +862,11 @@ fun WidgetGoalDotMatrix(
     val elapsedDots = (elapsedDays / groupSize).coerceIn(0, displayDots)
     val rows = ceil(displayDots.toFloat() / columns.toFloat()).toInt().coerceAtLeast(1)
 
-    val activeColor = MaterialTheme.colorScheme.onBackground
+    val activeColor = MaterialTheme.colorScheme.primary
     val offColor = MaterialTheme.colorScheme.outlineVariant
 
     Column(modifier = modifier.fillMaxWidth()) {
-        val canvasHeight = (rows * 11).coerceIn(14, 150).dp
+        val canvasHeight = (rows * 14).coerceIn(18, 172).dp
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -641,7 +874,7 @@ fun WidgetGoalDotMatrix(
         ) {
             val stepX = size.width / columns.toFloat()
             val stepY = size.height / rows.toFloat()
-            val radius = (min(stepX, stepY) * 0.28f).coerceIn(2.2f, 8.5f)
+            val radius = (min(stepX, stepY) * 0.27f).coerceIn(2.6f, 9.0f)
 
             for (index in 0 until displayDots) {
                 val col = index % columns
@@ -701,6 +934,8 @@ fun HostedAndroidWidgetCard(
     monochromeMode: Boolean,
     onRemove: (() -> Unit)? = null,
     onSizeChange: ((WidgetSize) -> Unit)? = null,
+    showDragResizeHandle: Boolean = false,
+    onDimensionsChange: ((Float, Int) -> Unit)? = null,
     onLongPressResize: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -710,109 +945,139 @@ fun HostedAndroidWidgetCard(
             ?: widgetHostManager.findProvider(record.providerPackage, record.providerClass)
     }
 
+    var liveWidthPct by remember(record.widthPercent) { mutableFloatStateOf(record.widthPercent.coerceIn(0.55f, 1.0f)) }
+    var liveHeightDp by remember(record.customHeightDp) { mutableIntStateOf(record.customHeightDp.coerceIn(72, 340)) }
+    var parentWidthPx by remember { mutableIntStateOf(1080) }
+
+    val sizedModifier = modifier
+        .onSizeChanged { if (it.width > 0) parentWidthPx = it.width }
+        .fillMaxWidth(liveWidthPct)
+
     val cardModifier = if (onLongPressResize != null) {
-        modifier
+        sizedModifier
             .clip(RoundedCornerShape(20.dp))
             .combinedClickable(
                 onClick = {},
                 onLongClick = onLongPressResize,
             )
     } else {
-        modifier
+        sizedModifier
     }
 
-    MinimalSectionCard(modifier = cardModifier) {
-        if (onRemove != null || onSizeChange != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = record.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (onSizeChange != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        WidgetSize.entries.forEach { sizeOption ->
-                            val isSelected = sizeOption == record.size
-                            Surface(
-                                onClick = { onSizeChange(sizeOption) },
-                                shape = CircleShape,
-                                color = if (isSelected) MaterialTheme.colorScheme.onBackground else Color.Transparent,
-                                border = BorderStroke(
-                                    0.8.dp,
-                                    if (isSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outlineVariant,
-                                ),
-                            ) {
-                                Text(
-                                    text = sizeOption.label.first().toString(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isSelected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                )
+    Box(modifier = Modifier.fillMaxWidth()) {
+        MinimalSectionCard(modifier = cardModifier) {
+            if (onRemove != null || onSizeChange != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = record.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (onSizeChange != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            WidgetSize.entries.forEach { sizeOption ->
+                                val isSelected = kotlin.math.abs(liveHeightDp - sizeOption.heightDp) <= 10
+                                Surface(
+                                    onClick = {
+                                        liveHeightDp = sizeOption.heightDp
+                                        onSizeChange(sizeOption)
+                                        onDimensionsChange?.invoke(liveWidthPct, sizeOption.heightDp)
+                                    },
+                                    shape = CircleShape,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onBackground else Color.Transparent,
+                                    border = BorderStroke(
+                                        0.8.dp,
+                                        if (isSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outlineVariant,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = sizeOption.label.first().toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isSelected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                }
                             }
                         }
+                        Spacer(modifier = Modifier.width(6.dp))
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
-                if (onRemove != null) {
-                    IconButton(
-                        onClick = onRemove,
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_close),
-                            contentDescription = "Remove widget",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
+                    if (onRemove != null) {
+                        IconButton(
+                            onClick = onRemove,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = "Remove widget",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                 }
+                Spacer(modifier = Modifier.height(6.dp))
             }
-            Spacer(modifier = Modifier.height(6.dp))
-        }
 
-        if (info == null) {
-            Text(
-                text = "${record.label} unavailable",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            val hostView = remember(record.appWidgetId, info) {
-                widgetHostManager.createHostView(record.appWidgetId, info)
-            }
-            if (hostView != null) {
-                AndroidView(
-                    factory = { hostView },
-                    update = { view ->
-                        if (monochromeMode) {
-                            val paint = Paint().apply {
-                                colorFilter = ColorMatrixColorFilter(
-                                    ColorMatrix().apply { setSaturation(0f) },
-                                )
-                            }
-                            view.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
-                        } else {
-                            view.setLayerType(View.LAYER_TYPE_NONE, null)
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(record.size.heightDp.dp),
-                )
-            } else {
+            if (info == null) {
                 Text(
-                    text = "Unable to bind ${record.label} on ${context.packageName}",
+                    text = "${record.label} unavailable",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            } else {
+                val hostView = remember(record.appWidgetId, info) {
+                    widgetHostManager.createHostView(record.appWidgetId, info)
+                }
+                if (hostView != null) {
+                    AndroidView(
+                        factory = { hostView },
+                        update = { view ->
+                            if (monochromeMode) {
+                                val paint = Paint().apply {
+                                    colorFilter = ColorMatrixColorFilter(
+                                        ColorMatrix().apply { setSaturation(0f) },
+                                    )
+                                }
+                                view.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
+                            } else {
+                                view.setLayerType(View.LAYER_TYPE_NONE, null)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(liveHeightDp.dp),
+                    )
+                } else {
+                    Text(
+                        text = "Unable to bind ${record.label} on ${context.packageName}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
+        }
+
+        if (showDragResizeHandle && onDimensionsChange != null) {
+            WidgetDragResizeHandle(
+                currentWidthPct = liveWidthPct,
+                currentHeightDp = liveHeightDp,
+                parentWidthPx = parentWidthPx,
+                onDrag = { w, h ->
+                    liveWidthPct = w
+                    liveHeightDp = h
+                },
+                onDragCommit = {
+                    onDimensionsChange(liveWidthPct, liveHeightDp)
+                },
+                modifier = Modifier.align(Alignment.BottomEnd),
+            )
         }
     }
 }

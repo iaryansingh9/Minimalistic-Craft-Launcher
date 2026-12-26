@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -13,10 +14,14 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
 import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
+import com.minimalistic.craftlauncher.data.model.CameraRingVisibility
 import com.minimalistic.craftlauncher.data.model.ChargingAnimationStyle
 import com.minimalistic.craftlauncher.data.model.ClockFormat
+import com.minimalistic.craftlauncher.data.model.ClockRingShape
 import com.minimalistic.craftlauncher.data.model.ClockStyle
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
+import com.minimalistic.craftlauncher.data.model.DrawerLayoutMode
+import com.minimalistic.craftlauncher.data.model.FloatingBarStyle
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
 import com.minimalistic.craftlauncher.data.model.GestureAction
@@ -26,6 +31,7 @@ import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
+import com.minimalistic.craftlauncher.data.model.WallpaperPreset
 import com.minimalistic.craftlauncher.data.model.WidgetSize
 import com.minimalistic.craftlauncher.util.LocalRecordsCodec
 import kotlinx.coroutines.flow.Flow
@@ -46,7 +52,15 @@ class DataStorePreferencesRepository(
         val PINNED_PACKAGES = stringPreferencesKey("pinned_packages_order")
         val HIDDEN_PACKAGES = stringPreferencesKey("hidden_packages")
         val GRID_COLUMNS = intPreferencesKey("grid_columns")
+        val DRAWER_LAYOUT_MODE = stringPreferencesKey("drawer_layout_mode")
+        val DRAWER_ICON_SIZE_DP = intPreferencesKey("drawer_icon_size_dp")
+        val SHOW_DRAWER_RECENT_APPS = booleanPreferencesKey("show_drawer_recent_apps")
+        val SHOW_DRAWER_FAVORITE_APPS = booleanPreferencesKey("show_drawer_favorite_apps")
+
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val WALLPAPER_PRESET = stringPreferencesKey("wallpaper_preset")
+        val LIVE_WALLPAPER_ENABLED = booleanPreferencesKey("live_wallpaper_enabled")
+        val GLASS_BLUR_INTENSITY = floatPreferencesKey("glass_blur_intensity")
         val CUSTOM_BG_COLOR = longPreferencesKey("custom_bg_color_argb")
         val CUSTOM_ACCENT_COLOR = longPreferencesKey("custom_accent_color_argb")
         val CUSTOM_WALLPAPER_PATH = stringPreferencesKey("custom_wallpaper_path")
@@ -57,6 +71,7 @@ class DataStorePreferencesRepository(
         val FONT_FAMILY = stringPreferencesKey("font_family")
         val CLOCK_FORMAT = stringPreferencesKey("clock_format")
         val CLOCK_STYLE = stringPreferencesKey("clock_style")
+        val CLOCK_RING_SHAPE = stringPreferencesKey("clock_ring_shape")
         val HOME_RING_MODE = stringPreferencesKey("home_ring_mode")
         val SHOW_BATTERY_RING = booleanPreferencesKey("show_battery_ring")
         val SHOW_DAY_RING = booleanPreferencesKey("show_day_remaining_ring")
@@ -79,9 +94,11 @@ class DataStorePreferencesRepository(
         val SWIPE_RIGHT_GESTURE = stringPreferencesKey("swipe_right_gesture_v2")
         val DOUBLE_TAP_LOCK = booleanPreferencesKey("double_tap_lock")
 
+        val CAMERA_RING_VISIBILITY = stringPreferencesKey("camera_ring_visibility")
         val IN_APP_REMINDER_ACTIVE = booleanPreferencesKey("in_app_reminder_active")
         val FLOATING_PROGRESS_BAR = booleanPreferencesKey("floating_progress_bar")
-        val FLOATING_PROGRESS_BAR_ALL_APPS = booleanPreferencesKey("floating_progress_bar_all_apps")
+        val FLOATING_BAR_STYLE = stringPreferencesKey("floating_bar_style")
+        val FLOATING_PROGRESS_BAR_ALL_APPS = booleanPreferencesKey("floating_progress_bar_all_apps_v23")
         val MINDFUL_DELAY_ENABLED = booleanPreferencesKey("mindful_delay_enabled")
         val MINDFUL_DELAY_SECONDS = intPreferencesKey("mindful_delay_seconds")
         val REMINDER_INTERVAL_MINUTES = intPreferencesKey("reminder_interval_minutes")
@@ -107,6 +124,8 @@ class DataStorePreferencesRepository(
         val SHOW_HOME_WIDGETS = booleanPreferencesKey("show_home_widgets")
         val ENABLED_BUILT_IN_WIDGETS = stringPreferencesKey("enabled_builtin_widgets")
         val BUILT_IN_WIDGET_SIZES = stringPreferencesKey("builtin_widget_sizes")
+        val BUILT_IN_WIDGET_WIDTHS = stringPreferencesKey("builtin_widget_widths")
+        val BUILT_IN_WIDGET_HEIGHTS = stringPreferencesKey("builtin_widget_heights")
         val HOSTED_WIDGET_RECORDS = stringPreferencesKey("hosted_widget_records")
     }
 
@@ -124,21 +143,39 @@ class DataStorePreferencesRepository(
             val hidden = LocalRecordsCodec.decodeStringSet(prefs[Keys.HIDDEN_PACKAGES])
             val gridColumns = (prefs[Keys.GRID_COLUMNS] ?: LauncherPreferences.DEFAULT_GRID_COLUMNS)
                 .coerceIn(LauncherPreferences.MIN_GRID_COLUMNS, LauncherPreferences.MAX_GRID_COLUMNS)
-            val themeMode = enumOrDefault(prefs[Keys.THEME_MODE], ThemeMode.OLED_BLACK)
+            val drawerLayoutMode = enumOrDefault(prefs[Keys.DRAWER_LAYOUT_MODE], DrawerLayoutMode.CLASSIC_TEXT_LIST)
+            val drawerIconSizeDp = (prefs[Keys.DRAWER_ICON_SIZE_DP] ?: 34).coerceIn(20, 52)
+            val themeMode = enumOrDefault(prefs[Keys.THEME_MODE], ThemeMode.AURORA_DARK)
+            val customWall = prefs[Keys.CUSTOM_WALLPAPER_PATH]?.takeIf { it.isNotBlank() }
+            val defaultPreset = if (customWall != null) WallpaperPreset.CUSTOM_IMAGE else WallpaperPreset.AURORA_DARK
+            val wallpaperPreset = enumOrDefault(prefs[Keys.WALLPAPER_PRESET], defaultPreset)
+
             val fontScale = enumOrDefault(prefs[Keys.FONT_SIZE_SCALE], FontSizeScale.MEDIUM)
-            val fontFamily = enumOrDefault(prefs[Keys.FONT_FAMILY], FontFamilyOption.SANS_SERIF)
+            val fontFamily = enumOrDefault(prefs[Keys.FONT_FAMILY], FontFamilyOption.NOTHING_DOT)
             val clockFormat = enumOrDefault(prefs[Keys.CLOCK_FORMAT], ClockFormat.SYSTEM)
             val clockStyle = enumOrDefault(prefs[Keys.CLOCK_STYLE], ClockStyle.MINIMAL_RING)
+            val clockRingShape = enumOrDefault(prefs[Keys.CLOCK_RING_SHAPE], ClockRingShape.CIRCLE)
             val homeRingMode = enumOrDefault(prefs[Keys.HOME_RING_MODE], HomeRingMode.BATTERY)
             val chargingAnimStyle = enumOrDefault(
                 prefs[Keys.CHARGING_ANIM_STYLE],
-                ChargingAnimationStyle.SNAKE_EATER,
+                ChargingAnimationStyle.BREATHING_GLOW,
             )
             val dateFormat = enumOrDefault(prefs[Keys.DATE_FORMAT], DateFormatStyle.FULL_ORDINAL)
             val timeOverAction = enumOrDefault(prefs[Keys.TIME_OVER_ACTION], TimeOverAction.EXIT_AND_BLOCK)
+            val cameraRingVisibility = enumOrDefault(
+                prefs[Keys.CAMERA_RING_VISIBILITY],
+                CameraRingVisibility.AUTO_HIDE,
+            )
+            val floatingBarStyle = enumOrDefault(
+                prefs[Keys.FLOATING_BAR_STYLE],
+                FloatingBarStyle.SLIM_EDGE_LINE,
+            )
 
+            // Keep 1 single clean active metric on the main clock ring
             val showBatteryRing = prefs[Keys.SHOW_BATTERY_RING] ?: (homeRingMode == HomeRingMode.BATTERY)
-            val showDayRing = prefs[Keys.SHOW_DAY_RING] ?: (homeRingMode == HomeRingMode.DAY_REMAINING)
+            val showDayRing = prefs[Keys.SHOW_DAY_RING] ?: (
+                homeRingMode == HomeRingMode.DAY_REMAINING || homeRingMode == HomeRingMode.DAY_NIGHT_CYCLE
+                )
             val showGoalRing = prefs[Keys.SHOW_GOAL_RING] ?: (homeRingMode == HomeRingMode.HABIT_GOAL)
 
             val legacySwipeUp = prefs[Keys.SWIPE_UP_ACTION] ?: LauncherPreferences.SWIPE_UP_SEARCH
@@ -184,6 +221,8 @@ class DataStorePreferencesRepository(
 
             val builtInWidgets = LocalRecordsCodec.decodeBuiltInWidgets(prefs[Keys.ENABLED_BUILT_IN_WIDGETS])
             val builtInWidgetSizes = LocalRecordsCodec.decodeBuiltInWidgetSizes(prefs[Keys.BUILT_IN_WIDGET_SIZES])
+            val builtInWidgetWidths = LocalRecordsCodec.decodeBuiltInWidgetWidths(prefs[Keys.BUILT_IN_WIDGET_WIDTHS])
+            val builtInWidgetHeights = LocalRecordsCodec.decodeBuiltInWidgetHeights(prefs[Keys.BUILT_IN_WIDGET_HEIGHTS])
             val hostedWidgets = LocalRecordsCodec.decodeHostedWidgets(prefs[Keys.HOSTED_WIDGET_RECORDS])
 
             LauncherPreferences(
@@ -191,10 +230,17 @@ class DataStorePreferencesRepository(
                 pinnedPackages = pinned,
                 hiddenPackages = hidden,
                 gridColumns = gridColumns,
+                drawerLayoutMode = drawerLayoutMode,
+                drawerIconSizeDp = drawerIconSizeDp,
+                showDrawerRecentApps = prefs[Keys.SHOW_DRAWER_RECENT_APPS] ?: true,
+                showDrawerFavoriteApps = prefs[Keys.SHOW_DRAWER_FAVORITE_APPS] ?: true,
                 themeMode = themeMode,
+                wallpaperPreset = wallpaperPreset,
+                liveWallpaperEnabled = prefs[Keys.LIVE_WALLPAPER_ENABLED] ?: true,
+                glassBlurIntensity = (prefs[Keys.GLASS_BLUR_INTENSITY] ?: 0.65f).coerceIn(0f, 1f),
                 customBgColorArgb = prefs[Keys.CUSTOM_BG_COLOR] ?: 0xFF0A0D10L,
-                customAccentColorArgb = prefs[Keys.CUSTOM_ACCENT_COLOR] ?: 0xFFFFFFFFL,
-                customWallpaperPath = prefs[Keys.CUSTOM_WALLPAPER_PATH]?.takeIf { it.isNotBlank() },
+                customAccentColorArgb = prefs[Keys.CUSTOM_ACCENT_COLOR] ?: 0xFFA9E6C4L,
+                customWallpaperPath = customWall,
                 glassEffectEnabled = prefs[Keys.GLASS_EFFECT_ENABLED] ?: true,
                 monochromeMode = prefs[Keys.MONOCHROME_MODE] ?: false,
                 showDrawerAppIcons = prefs[Keys.SHOW_DRAWER_APP_ICONS] ?: false,
@@ -202,6 +248,7 @@ class DataStorePreferencesRepository(
                 fontFamily = fontFamily,
                 clockFormat = clockFormat,
                 clockStyle = clockStyle,
+                clockRingShape = clockRingShape,
                 homeRingMode = homeRingMode,
                 showBatteryRing = showBatteryRing,
                 showDayRemainingRing = showDayRing,
@@ -223,9 +270,11 @@ class DataStorePreferencesRepository(
                 swipeLeftGesture = swipeLeftGesture,
                 swipeRightGesture = swipeRightGesture,
                 doubleTapToLock = prefs[Keys.DOUBLE_TAP_LOCK] ?: true,
+                cameraRingVisibility = cameraRingVisibility,
                 inAppReminderActive = prefs[Keys.IN_APP_REMINDER_ACTIVE] ?: true,
                 floatingProgressBar = prefs[Keys.FLOATING_PROGRESS_BAR] ?: true,
-                floatingProgressBarAllApps = prefs[Keys.FLOATING_PROGRESS_BAR_ALL_APPS] ?: true,
+                floatingBarStyle = floatingBarStyle,
+                floatingProgressBarAllApps = prefs[Keys.FLOATING_PROGRESS_BAR_ALL_APPS] ?: false,
                 mindfulLaunchDelayEnabled = prefs[Keys.MINDFUL_DELAY_ENABLED] ?: true,
                 mindfulDelaySeconds = (prefs[Keys.MINDFUL_DELAY_SECONDS] ?: 7).coerceIn(3, 30),
                 reminderIntervalMinutes = (prefs[Keys.REMINDER_INTERVAL_MINUTES] ?: 5).coerceIn(1, 120),
@@ -247,6 +296,8 @@ class DataStorePreferencesRepository(
                 showHomeWidgets = prefs[Keys.SHOW_HOME_WIDGETS] ?: true,
                 enabledBuiltInWidgets = builtInWidgets,
                 builtInWidgetSizes = builtInWidgetSizes,
+                builtInWidgetWidths = builtInWidgetWidths,
+                builtInWidgetHeights = builtInWidgetHeights,
                 hostedWidgets = hostedWidgets,
             )
         }
@@ -296,8 +347,59 @@ class DataStorePreferencesRepository(
         context.launcherDataStore.edit { it[Keys.GRID_COLUMNS] = clamped }
     }
 
+    override suspend fun setDrawerLayoutMode(mode: DrawerLayoutMode) {
+        context.launcherDataStore.edit {
+            it[Keys.DRAWER_LAYOUT_MODE] = mode.name
+            it[Keys.SHOW_DRAWER_APP_ICONS] = mode != DrawerLayoutMode.CLASSIC_TEXT_LIST
+        }
+    }
+
+    override suspend fun setDrawerIconSizeDp(sizeDp: Int) {
+        context.launcherDataStore.edit { it[Keys.DRAWER_ICON_SIZE_DP] = sizeDp.coerceIn(20, 52) }
+    }
+
+    override suspend fun setShowDrawerRecentApps(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_DRAWER_RECENT_APPS] = show }
+    }
+
+    override suspend fun setShowDrawerFavoriteApps(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_DRAWER_FAVORITE_APPS] = show }
+    }
+
     override suspend fun setThemeMode(themeMode: ThemeMode) {
-        context.launcherDataStore.edit { it[Keys.THEME_MODE] = themeMode.name }
+        context.launcherDataStore.edit {
+            it[Keys.THEME_MODE] = themeMode.name
+            when (themeMode) {
+                ThemeMode.AURORA_DARK -> it[Keys.WALLPAPER_PRESET] = WallpaperPreset.AURORA_DARK.name
+                ThemeMode.AURORA_LIGHT -> it[Keys.WALLPAPER_PRESET] = WallpaperPreset.AURORA_LIGHT.name
+                ThemeMode.OLED_BLACK -> {
+                    if (it[Keys.WALLPAPER_PRESET] != WallpaperPreset.CUSTOM_IMAGE.name) {
+                        it[Keys.WALLPAPER_PRESET] = WallpaperPreset.PURE_BLACK.name
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    override suspend fun setWallpaperPreset(preset: WallpaperPreset) {
+        context.launcherDataStore.edit {
+            it[Keys.WALLPAPER_PRESET] = preset.name
+            when (preset) {
+                WallpaperPreset.AURORA_DARK -> it[Keys.THEME_MODE] = ThemeMode.AURORA_DARK.name
+                WallpaperPreset.AURORA_LIGHT -> it[Keys.THEME_MODE] = ThemeMode.AURORA_LIGHT.name
+                WallpaperPreset.PURE_BLACK -> it[Keys.THEME_MODE] = ThemeMode.OLED_BLACK.name
+                WallpaperPreset.CUSTOM_IMAGE -> Unit
+            }
+        }
+    }
+
+    override suspend fun setLiveWallpaperEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.LIVE_WALLPAPER_ENABLED] = enabled }
+    }
+
+    override suspend fun setGlassBlurIntensity(intensity: Float) {
+        context.launcherDataStore.edit { it[Keys.GLASS_BLUR_INTENSITY] = intensity.coerceIn(0f, 1f) }
     }
 
     override suspend fun setCustomThemeColors(bgColorArgb: Long, accentColorArgb: Long) {
@@ -312,8 +414,12 @@ class DataStorePreferencesRepository(
         context.launcherDataStore.edit {
             if (path.isNullOrBlank()) {
                 it.remove(Keys.CUSTOM_WALLPAPER_PATH)
+                if (it[Keys.WALLPAPER_PRESET] == WallpaperPreset.CUSTOM_IMAGE.name) {
+                    it[Keys.WALLPAPER_PRESET] = WallpaperPreset.AURORA_DARK.name
+                }
             } else {
                 it[Keys.CUSTOM_WALLPAPER_PATH] = path
+                it[Keys.WALLPAPER_PRESET] = WallpaperPreset.CUSTOM_IMAGE.name
             }
         }
     }
@@ -327,7 +433,15 @@ class DataStorePreferencesRepository(
     }
 
     override suspend fun setShowDrawerAppIcons(show: Boolean) {
-        context.launcherDataStore.edit { it[Keys.SHOW_DRAWER_APP_ICONS] = show }
+        context.launcherDataStore.edit {
+            it[Keys.SHOW_DRAWER_APP_ICONS] = show
+            val currentMode = enumOrDefault(it[Keys.DRAWER_LAYOUT_MODE], DrawerLayoutMode.CLASSIC_TEXT_LIST)
+            if (show && currentMode == DrawerLayoutMode.CLASSIC_TEXT_LIST) {
+                it[Keys.DRAWER_LAYOUT_MODE] = DrawerLayoutMode.LIST_WITH_ICONS.name
+            } else if (!show && currentMode == DrawerLayoutMode.LIST_WITH_ICONS) {
+                it[Keys.DRAWER_LAYOUT_MODE] = DrawerLayoutMode.CLASSIC_TEXT_LIST.name
+            }
+        }
     }
 
     override suspend fun setFontSizeScale(scale: FontSizeScale) {
@@ -346,25 +460,50 @@ class DataStorePreferencesRepository(
         context.launcherDataStore.edit { it[Keys.CLOCK_STYLE] = clockStyle.name }
     }
 
+    override suspend fun setClockRingShape(shape: ClockRingShape) {
+        context.launcherDataStore.edit { it[Keys.CLOCK_RING_SHAPE] = shape.name }
+    }
+
     override suspend fun setHomeRingMode(mode: HomeRingMode) {
         context.launcherDataStore.edit {
             it[Keys.HOME_RING_MODE] = mode.name
             it[Keys.SHOW_BATTERY_RING] = mode == HomeRingMode.BATTERY
-            it[Keys.SHOW_DAY_RING] = mode == HomeRingMode.DAY_REMAINING
+            it[Keys.SHOW_DAY_RING] = mode == HomeRingMode.DAY_REMAINING || mode == HomeRingMode.DAY_NIGHT_CYCLE
             it[Keys.SHOW_GOAL_RING] = mode == HomeRingMode.HABIT_GOAL
         }
     }
 
     override suspend fun setShowBatteryRing(show: Boolean) {
-        context.launcherDataStore.edit { it[Keys.SHOW_BATTERY_RING] = show }
+        context.launcherDataStore.edit {
+            it[Keys.SHOW_BATTERY_RING] = show
+            if (show) {
+                it[Keys.HOME_RING_MODE] = HomeRingMode.BATTERY.name
+                it[Keys.SHOW_DAY_RING] = false
+                it[Keys.SHOW_GOAL_RING] = false
+            }
+        }
     }
 
     override suspend fun setShowDayRemainingRing(show: Boolean) {
-        context.launcherDataStore.edit { it[Keys.SHOW_DAY_RING] = show }
+        context.launcherDataStore.edit {
+            it[Keys.SHOW_DAY_RING] = show
+            if (show) {
+                it[Keys.HOME_RING_MODE] = HomeRingMode.DAY_REMAINING.name
+                it[Keys.SHOW_BATTERY_RING] = false
+                it[Keys.SHOW_GOAL_RING] = false
+            }
+        }
     }
 
     override suspend fun setShowGoalRing(show: Boolean) {
-        context.launcherDataStore.edit { it[Keys.SHOW_GOAL_RING] = show }
+        context.launcherDataStore.edit {
+            it[Keys.SHOW_GOAL_RING] = show
+            if (show) {
+                it[Keys.HOME_RING_MODE] = HomeRingMode.HABIT_GOAL.name
+                it[Keys.SHOW_BATTERY_RING] = false
+                it[Keys.SHOW_DAY_RING] = false
+            }
+        }
     }
 
     override suspend fun setShowHomeGoalDots(show: Boolean) {
@@ -438,12 +577,20 @@ class DataStorePreferencesRepository(
         context.launcherDataStore.edit { it[Keys.DOUBLE_TAP_LOCK] = enabled }
     }
 
+    override suspend fun setCameraRingVisibility(visibility: CameraRingVisibility) {
+        context.launcherDataStore.edit { it[Keys.CAMERA_RING_VISIBILITY] = visibility.name }
+    }
+
     override suspend fun setInAppReminderActive(active: Boolean) {
         context.launcherDataStore.edit { it[Keys.IN_APP_REMINDER_ACTIVE] = active }
     }
 
     override suspend fun setFloatingProgressBar(enabled: Boolean) {
         context.launcherDataStore.edit { it[Keys.FLOATING_PROGRESS_BAR] = enabled }
+    }
+
+    override suspend fun setFloatingBarStyle(style: FloatingBarStyle) {
+        context.launcherDataStore.edit { it[Keys.FLOATING_BAR_STYLE] = style.name }
     }
 
     override suspend fun setFloatingProgressBarAllApps(allApps: Boolean) {
@@ -659,6 +806,17 @@ class DataStorePreferencesRepository(
         }
     }
 
+    override suspend fun setBuiltInWidgetDimensions(type: BuiltInWidgetType, widthPercent: Float, heightDp: Int) {
+        context.launcherDataStore.edit { prefs ->
+            val widths = LocalRecordsCodec.decodeBuiltInWidgetWidths(prefs[Keys.BUILT_IN_WIDGET_WIDTHS]).toMutableMap()
+            val heights = LocalRecordsCodec.decodeBuiltInWidgetHeights(prefs[Keys.BUILT_IN_WIDGET_HEIGHTS]).toMutableMap()
+            widths[type] = widthPercent.coerceIn(0.55f, 1.0f)
+            heights[type] = heightDp.coerceIn(72, 340)
+            prefs[Keys.BUILT_IN_WIDGET_WIDTHS] = LocalRecordsCodec.encodeBuiltInWidgetWidths(widths)
+            prefs[Keys.BUILT_IN_WIDGET_HEIGHTS] = LocalRecordsCodec.encodeBuiltInWidgetHeights(heights)
+        }
+    }
+
     override suspend fun addHostedWidget(widget: HostedWidgetRecord) {
         context.launcherDataStore.edit { prefs ->
             val current = LocalRecordsCodec.decodeHostedWidgets(prefs[Keys.HOSTED_WIDGET_RECORDS])
@@ -670,7 +828,24 @@ class DataStorePreferencesRepository(
     override suspend fun setHostedWidgetSize(appWidgetId: Int, size: WidgetSize) {
         context.launcherDataStore.edit { prefs ->
             val updated = LocalRecordsCodec.decodeHostedWidgets(prefs[Keys.HOSTED_WIDGET_RECORDS])
-                .map { if (it.appWidgetId == appWidgetId) it.copy(size = size) else it }
+                .map { if (it.appWidgetId == appWidgetId) it.copy(size = size, customHeightDp = size.heightDp) else it }
+            prefs[Keys.HOSTED_WIDGET_RECORDS] = LocalRecordsCodec.encodeHostedWidgets(updated)
+        }
+    }
+
+    override suspend fun setHostedWidgetDimensions(appWidgetId: Int, widthPercent: Float, heightDp: Int) {
+        context.launcherDataStore.edit { prefs ->
+            val updated = LocalRecordsCodec.decodeHostedWidgets(prefs[Keys.HOSTED_WIDGET_RECORDS])
+                .map {
+                    if (it.appWidgetId == appWidgetId) {
+                        it.copy(
+                            widthPercent = widthPercent.coerceIn(0.55f, 1.0f),
+                            customHeightDp = heightDp.coerceIn(72, 340),
+                        )
+                    } else {
+                        it
+                    }
+                }
             prefs[Keys.HOSTED_WIDGET_RECORDS] = LocalRecordsCodec.encodeHostedWidgets(updated)
         }
     }

@@ -31,6 +31,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,12 +47,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.minimalistic.craftlauncher.R
 import com.minimalistic.craftlauncher.data.model.HabitEntry
+import com.minimalistic.craftlauncher.data.model.HomeRingMode
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.ui.components.MinimalSectionCard
 import com.minimalistic.craftlauncher.ui.components.MinimalSwitchRow
@@ -58,6 +62,7 @@ import com.minimalistic.craftlauncher.ui.components.MinimalTopBar
 import com.minimalistic.craftlauncher.ui.components.OutlinedPillButton
 import com.minimalistic.craftlauncher.ui.theme.launcherBackdropColor
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlin.math.ceil
@@ -67,6 +72,7 @@ import kotlin.math.ceil
 fun HabitTrackerScreen(
     preferences: LauncherPreferences,
     onBack: () -> Unit,
+    onHomeRingModeChange: (HomeRingMode) -> Unit = {},
     onBatteryRingChange: (Boolean) -> Unit,
     onDayRemainingRingChange: (Boolean) -> Unit,
     onGoalRingChange: (Boolean) -> Unit,
@@ -77,9 +83,11 @@ fun HabitTrackerScreen(
     onDeleteHabit: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val todayIso = remember { LocalDate.now().toString() }
-    val yesterdayIso = remember { LocalDate.now().minusDays(1).toString() }
+    val today = remember { LocalDate.now() }
+    val todayIso = remember { today.toString() }
+    val yesterdayIso = remember { today.minusDays(1).toString() }
     var showAddDialog by remember { mutableStateOf(false) }
+    var dotPreviewTab by remember { mutableIntStateOf(0) } // 0 = Year 365d, 1 = Day 24h
 
     val habits = preferences.habits
     val primaryHabit = remember(habits) {
@@ -89,6 +97,14 @@ fun HabitTrackerScreen(
     val missedYesterday = primaryHabit != null &&
         computeCalendarDaysElapsed(primaryHabit) >= 1 &&
         !primaryHabit.isCompletedOn(yesterdayIso)
+
+    val dayOfYear = today.dayOfYear
+    val daysInYear = today.lengthOfYear()
+    val yearRemainingDays = (daysInYear - dayOfYear).coerceAtLeast(0)
+    val nowTime = remember { LocalTime.now() }
+    val elapsedHours = nowTime.hour
+    val remainingHours = (23 - nowTime.hour).coerceAtLeast(0)
+    val remainingMinutes = (59 - nowTime.minute).coerceAtLeast(0)
 
     Column(
         modifier = modifier
@@ -130,7 +146,7 @@ fun HabitTrackerScreen(
                             text = if (missedYesterday) {
                                 "You missed yesterday on \"${primaryHabit.title}\" and today is still open. Don't waste another dot — complete today now!"
                             } else {
-                                "Your goal \"${primaryHabit.title}\" is not completed today yet. Why wait? Finish today's check-in now."
+                                "Your goal \"${primaryHabit.title}\" is not completed today yet. Finish today's check-in now."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -148,43 +164,140 @@ fun HabitTrackerScreen(
             item {
                 MinimalSectionCard {
                     Text(
-                        text = "HOME CLOCK MULTI-RING INDICATORS",
+                        text = "CLOCK PROGRESS RING (SINGLE CLEAN RING)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Enable one, two, or all three concentric rings around your Home Screen clock simultaneously:",
+                        text = "Choose one metric for the progressive ring around your clock so it stays clean without overlaps.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    MinimalSwitchRow(
-                        title = "Battery level ring",
-                        subtitle = "Full 360° at 100%, drains dynamically with battery",
-                        checked = preferences.showBatteryRing,
-                        onCheckedChange = onBatteryRingChange,
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MinimalSwitchRow(
-                        title = "Day countdown ring",
-                        subtitle = "Visualizes remaining hours & minutes left in today",
-                        checked = preferences.showDayRemainingRing,
-                        onCheckedChange = onDayRemainingRingChange,
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MinimalSwitchRow(
-                        title = "Goal countdown ring",
-                        subtitle = "Tracks remaining days left on your active Goal",
-                        checked = preferences.showGoalRing,
-                        onCheckedChange = onGoalRingChange,
-                    )
+                    HomeRingMode.entries.forEachIndexed { idx, mode ->
+                        val selected = preferences.homeRingMode == mode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onHomeRingModeChange(mode)
+                                    onBatteryRingChange(mode == HomeRingMode.BATTERY)
+                                    onDayRemainingRingChange(mode == HomeRingMode.DAY_REMAINING || mode == HomeRingMode.DAY_NIGHT_CYCLE)
+                                    onGoalRingChange(mode == HomeRingMode.HABIT_GOAL)
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = selected,
+                                onClick = {
+                                    onHomeRingModeChange(mode)
+                                    onBatteryRingChange(mode == HomeRingMode.BATTERY)
+                                    onDayRemainingRingChange(mode == HomeRingMode.DAY_REMAINING || mode == HomeRingMode.DAY_NIGHT_CYCLE)
+                                    onGoalRingChange(mode == HomeRingMode.HABIT_GOAL)
+                                },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = MaterialTheme.colorScheme.primary,
+                                    unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                )
+                                Text(
+                                    text = mode.subtitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (idx < HomeRingMode.entries.lastIndex) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MinimalSwitchRow(
                         title = "Show dot matrix on Home Screen",
-                        subtitle = "Display live dot-per-day grid directly on your Home Screen",
+                        subtitle = "Display separate spacious dots below your clock/apps",
                         checked = preferences.showHomeGoalDots,
                         onCheckedChange = onShowHomeDotsChange,
+                    )
+                }
+            }
+
+            item {
+                MinimalSectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "AUTOMATIC CALENDAR DOTS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(0 to "Year ($daysInYear d)", 1 to "Day (24h)").forEach { (tabId, tabTitle) ->
+                                val selected = dotPreviewTab == tabId
+                                Surface(
+                                    onClick = { dotPreviewTab = tabId },
+                                    shape = CircleShape,
+                                    color = if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outlineVariant,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = tabTitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    if (dotPreviewTab == 0) {
+                        Text(
+                            text = "Year ${today.year}: $yearRemainingDays days remaining (Day $dayOfYear of $daysInYear)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SpaciousCountDotMatrix(
+                            totalCount = daysInYear,
+                            elapsedCount = dayOfYear,
+                            columns = 19,
+                            rowHeightDp = 12,
+                        )
+                    } else {
+                        Text(
+                            text = "Today: ${remainingHours}h ${remainingMinutes}m remaining of 24h",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SpaciousCountDotMatrix(
+                            totalCount = 24,
+                            elapsedCount = elapsedHours,
+                            columns = 12,
+                            rowHeightDp = 18,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Bright dots = remaining time · Dim rings = passed time (updates automatically)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -219,6 +332,7 @@ fun HabitTrackerScreen(
                         onToggleToday = { onToggleHabitToday(habit.id, todayIso) },
                         onSetPrimary = {
                             onSetPrimaryHabit(habit.id)
+                            onHomeRingModeChange(HomeRingMode.HABIT_GOAL)
                             onGoalRingChange(true)
                         },
                         onDelete = { onDeleteHabit(habit.id) },
@@ -272,59 +386,42 @@ fun computeCalendarDaysElapsed(habit: HabitEntry): Int {
 }
 
 @Composable
-fun GoalDotMatrix(
-    habit: HabitEntry,
-    compact: Boolean = false,
+fun SpaciousCountDotMatrix(
+    totalCount: Int,
+    elapsedCount: Int,
+    columns: Int,
+    rowHeightDp: Int,
     modifier: Modifier = Modifier,
 ) {
-    val totalDays = habit.targetDays.coerceAtLeast(1)
-    // Display exact 1 dot per day up to 366 days (a full leap year); condense smoothly above 366
-    val displayDots = totalDays.coerceAtMost(366)
-    val usedDays = computeCalendarDaysElapsed(habit)
-    val dimDotCount = ((usedDays.toFloat() / totalDays.toFloat()) * displayDots.toFloat())
-        .toInt()
-        .coerceIn(0, displayDots)
-
-    val columns = when {
-        displayDots <= 14 -> 7
-        displayDots <= 35 -> 10
-        displayDots <= 100 -> 15
-        displayDots <= 200 -> 20
-        else -> 26
-    }
-    val rows = ceil(displayDots.toFloat() / columns.toFloat()).toInt().coerceAtLeast(1)
-    val rowHeight = when {
-        displayDots <= 35 -> if (compact) 11.dp else 14.dp
-        displayDots <= 100 -> if (compact) 8.dp else 10.dp
-        else -> if (compact) 5.5.dp else 6.8.dp
-    }
-    val dotColorOn = MaterialTheme.colorScheme.onBackground
+    val safeTotal = totalCount.coerceAtLeast(1)
+    val safeElapsed = elapsedCount.coerceIn(0, safeTotal)
+    val safeCols = columns.coerceAtLeast(1)
+    val rows = ceil(safeTotal.toFloat() / safeCols.toFloat()).toInt().coerceAtLeast(1)
+    val dotColorOn = MaterialTheme.colorScheme.primary
     val dotColorOff = MaterialTheme.colorScheme.outlineVariant
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(rowHeight * rows),
+            .height((rows * rowHeightDp).dp),
     ) {
-        val colStep = size.width / columns.toFloat()
+        val colStep = size.width / safeCols.toFloat()
         val rowStep = size.height / rows.toFloat()
-        val maxRadius = (minOf(colStep, rowStep) * 0.36f).coerceIn(1.8.dp.toPx(), 6.dp.toPx())
+        val maxRadius = (minOf(colStep, rowStep) * 0.28f).coerceIn(2.0.dp.toPx(), 6.5.dp.toPx())
 
-        for (index in 0 until displayDots) {
-            val row = index / columns
-            val col = index % columns
+        for (index in 0 until safeTotal) {
+            val row = index / safeCols
+            val col = index % safeCols
             val cx = colStep * (col + 0.5f)
             val cy = rowStep * (row + 0.5f)
-            val isSpentOrDone = index < dimDotCount
-            if (isSpentOrDone) {
-                // Spent/passed day turns OFF (hollow dim dot showing days consumed)
+            if (index < safeElapsed) {
                 drawCircle(
                     color = dotColorOff.copy(alpha = 0.55f),
-                    radius = maxRadius * 0.72f,
+                    radius = maxRadius * 0.8f,
                     center = Offset(cx, cy),
+                    style = Stroke(width = 1.1.dp.toPx()),
                 )
             } else {
-                // Remaining future days stay crisp glowing WHITE ON
                 drawCircle(
                     color = dotColorOn,
                     radius = maxRadius,
@@ -333,6 +430,39 @@ fun GoalDotMatrix(
             }
         }
     }
+}
+
+@Composable
+fun GoalDotMatrix(
+    habit: HabitEntry,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val totalDays = habit.targetDays.coerceAtLeast(1)
+    val displayDots = totalDays.coerceAtMost(366)
+    val usedDays = computeCalendarDaysElapsed(habit)
+    val dimDotCount = ((usedDays.toFloat() / totalDays.toFloat()) * displayDots.toFloat())
+        .toInt()
+        .coerceIn(0, displayDots)
+
+    val columns = when {
+        displayDots <= 14 -> 7
+        displayDots <= 35 -> 9
+        displayDots <= 100 -> 14
+        else -> 19
+    }
+    val rowHeight = when {
+        displayDots <= 35 -> if (compact) 14 else 17
+        displayDots <= 100 -> if (compact) 11 else 13
+        else -> if (compact) 8 else 11
+    }
+    SpaciousCountDotMatrix(
+        totalCount = displayDots,
+        elapsedCount = dimDotCount,
+        columns = columns,
+        rowHeightDp = rowHeight,
+        modifier = modifier,
+    )
 }
 
 @Composable

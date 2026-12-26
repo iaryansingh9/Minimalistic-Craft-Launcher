@@ -1,6 +1,7 @@
 package com.minimalistic.craftlauncher.service
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -18,16 +19,17 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import com.minimalistic.craftlauncher.data.model.CameraRingVisibility
+import com.minimalistic.craftlauncher.data.model.FloatingBarStyle
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
 import com.minimalistic.craftlauncher.util.LauncherUtils
 
 /**
  * Pure local WindowManager overlay presenter for:
- * - Thin frameless Floating In-App Progress Line (white track with advancing black progress + reverse corner timer)
- * - Mindful Launch Delay dialog
- * - Blocked App "Ouch!" intercept
- * - Time-Over & Daily Heavy-Usage warnings
- * - Short Videos blocked pill toasts
+ * - Selected-apps-only Floating In-App Progress Bar (4 non-cutout variants + reverse corner timer)
+ * - Circular Camera-Hole Ring & tap-to-expand Camera Hub (Always / Auto-Hide / Hidden)
+ * - Mindful Launch Delay dialog, Blocked App "Ouch!" intercept, Time-Over & Heavy-Usage warnings
+ * - Short Videos blocked pill banners
  */
 class MindfulOverlayManager(
     private val context: Context,
@@ -39,8 +41,32 @@ class MindfulOverlayManager(
     private var progressOverlayView: View? = null
     private var progressCountdownView: TextView? = null
     private var progressClipDrawable: ClipDrawable? = null
+    private var currentBarStyle: FloatingBarStyle? = null
+    private var currentBarAccentArgb: Int = Color.WHITE
+    private var currentBarPureBlack: Boolean = false
+    private var horizonFillView: View? = null
+    private var horizonContainerWidthPx: Int = 0
+    private var segmentedViews: List<View> = emptyList()
+
+    private var cameraRingView: View? = null
+    private var cameraHubView: View? = null
+    private var cameraHubExpanded: Boolean = false
+    private var lastCameraState: CameraRingSnapshot? = null
+    private var cameraAutoHideRunnable: Runnable? = null
+
     private var toastBannerView: View? = null
     private var countdownRunnable: Runnable? = null
+
+    private data class CameraRingSnapshot(
+        val visibility: CameraRingVisibility,
+        val accentArgb: Int,
+        val isPureBlack: Boolean,
+        val activeLabel: String?,
+        val remainingText: String?,
+        val progressFraction: Float,
+        val batteryPercent: Int,
+        val filteredNotificationsCount: Int,
+    )
 
     fun canShowOverlay(): Boolean = Settings.canDrawOverlays(context)
 
@@ -363,62 +389,122 @@ class MindfulOverlayManager(
     }
 
     /**
-     * Frameless ultra-thin progress line positioned cleanly below the status bar:
-     * a crisp white horizontal line gradually consumed from left-to-right by a solid black bar,
-     * paired with a compact reverse countdown at the right corner.
+     * Frameless top progress bar with 4 selectable non-cutout variants positioned safely below status bar:
+     * SLIM_EDGE_LINE, CORNER_PILL, SEGMENTED_BLOCKS, HORIZON_FADE.
      */
     fun updateFloatingProgressBar(
         elapsedMs: Long,
         limitMs: Long,
+        style: FloatingBarStyle = FloatingBarStyle.SLIM_EDGE_LINE,
+        accentArgb: Int = Color.parseColor("#A9E6C4"),
+        isPureBlack: Boolean = false,
     ) {
         if (!canShowOverlay()) return
         val safeLimit = limitMs.coerceAtLeast(1_000L)
         val clampedElapsed = elapsedMs.coerceIn(0L, safeLimit)
         val remainingMs = (safeLimit - clampedElapsed).coerceAtLeast(0L)
         val reverseTimer = LauncherUtils.formatElapsedMmSs(remainingMs)
-        // As time passes, clipLevel grows from 0 -> 10000, advancing the black consuming line left-to-right over white
-        val clipLevel = ((clampedElapsed.toDouble() / safeLimit.toDouble()) * 10_000.0)
-            .toInt()
-            .coerceIn(0, 10_000)
+        val elapsedFraction = (clampedElapsed.toDouble() / safeLimit.toDouble()).toFloat().coerceIn(0f, 1f)
+        val remainingFraction = (1f - elapsedFraction).coerceIn(0f, 1f)
+        val clipLevel = (elapsedFraction * 10_000f).toInt().coerceIn(0, 10_000)
+
+        val resolvedAccent = if (isPureBlack) Color.WHITE else accentArgb
+        val resolvedConsume = if (isPureBlack) Color.BLACK else Color.argb(235, 8, 19, 27)
 
         mainHandler.post {
+            val styleChanged = currentBarStyle != style ||
+                currentBarAccentArgb != resolvedAccent ||
+                currentBarPureBlack != isPureBlack
+            if (progressOverlayView != null && styleChanged) {
+                removeProgressViewImmediate()
+            }
+
             if (progressOverlayView == null) {
+                currentBarStyle = style
+                currentBarAccentArgb = resolvedAccent
+                currentBarPureBlack = isPureBlack
+                createProgressBarOverlay(
+                    style = style,
+                    reverseTimer = reverseTimer,
+                    clipLevel = clipLevel,
+                    remainingFraction = remainingFraction,
+                    accentColor = resolvedAccent,
+                    consumeColor = resolvedConsume,
+                    isPureBlack = isPureBlack,
+                )
+            } else {
+                progressCountdownView?.text = reverseTimer
+                when (style) {
+                    FloatingBarStyle.SLIM_EDGE_LINE,
+                    FloatingBarStyle.CORNER_PILL,
+                    -> {
+                        progressClipDrawable?.level = clipLevel
+                    }
+                    FloatingBarStyle.SEGMENTED_BLOCKS -> {
+                        val total = segmentedViews.size.coerceAtLeast(1)
+                        val activeCount = kotlin.math.ceil((remainingFraction * total).toDouble()).toInt()
+                            .coerceIn(0, total)
+                        segmentedViews.forEachIndexed { idx, seg ->
+                            val isLit = idx < activeCount
+                            seg.background = GradientDrawable().apply {
+                                setColor(if (isLit) resolvedAccent else withAlpha(resolvedAccent, 52))
+                                cornerRadius = dp(999).toFloat()
+                            }
+                        }
+                    }
+                    FloatingBarStyle.HORIZON_FADE -> {
+                        horizonFillView?.let { fill ->
+                            val lp = fill.layoutParams
+                            lp.width = (horizonContainerWidthPx * remainingFraction).toInt().coerceAtLeast(dp(4))
+                            fill.layoutParams = lp
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun createProgressBarOverlay(
+        style: FloatingBarStyle,
+        reverseTimer: String,
+        clipLevel: Int,
+        remainingFraction: Float,
+        accentColor: Int,
+        consumeColor: Int,
+        isPureBlack: Boolean,
+    ) {
+        val statusBarOffset = statusBarHeightPx() + dp(2)
+        when (style) {
+            FloatingBarStyle.SLIM_EDGE_LINE -> {
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(10), dp(2), dp(10), dp(2))
+                    setPadding(dp(12), dp(2), dp(12), dp(2))
                 }
-
-                val whiteLine = GradientDrawable().apply {
-                    setColor(Color.WHITE)
+                val baseTrack = GradientDrawable().apply {
+                    setColor(accentColor)
                     cornerRadius = dp(999).toFloat()
-                    setStroke(1, Color.argb(140, 0, 0, 0))
+                    setStroke(1, Color.argb(120, 0, 0, 0))
                 }
-                val blackAdvancing = GradientDrawable().apply {
-                    setColor(Color.BLACK)
+                val advancingConsume = GradientDrawable().apply {
+                    setColor(consumeColor)
                     cornerRadius = dp(999).toFloat()
                 }
-                val clipDrawable = ClipDrawable(blackAdvancing, Gravity.START, ClipDrawable.HORIZONTAL).apply {
+                val clipDrawable = ClipDrawable(advancingConsume, Gravity.START, ClipDrawable.HORIZONTAL).apply {
                     level = clipLevel
                 }
-
                 val lineView = View(context).apply {
-                    background = LayerDrawable(arrayOf(whiteLine, clipDrawable))
+                    background = LayerDrawable(arrayOf(baseTrack, clipDrawable))
                 }
-
                 val countdownTv = TextView(context).apply {
                     text = reverseTimer
-                    setTextColor(Color.WHITE)
+                    setTextColor(accentColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                     typeface = Typeface.MONOSPACE
                     setShadowLayer(4f, 0f, 1f, Color.BLACK)
                     maxLines = 1
                 }
-
-                row.addView(
-                    lineView,
-                    LinearLayout.LayoutParams(0, dp(3), 1f),
-                )
+                row.addView(lineView, LinearLayout.LayoutParams(0, dp(3), 1f))
                 row.addView(
                     countdownTv,
                     LinearLayout.LayoutParams(
@@ -426,43 +512,451 @@ class MindfulOverlayManager(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                     ).apply { marginStart = dp(8) },
                 )
-
                 val params = WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                         WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.TRANSLUCENT,
                 ).apply {
                     gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                    y = dp(3)
+                    y = statusBarOffset
                 }
-
                 runCatching {
                     windowManager.addView(row, params)
                     progressOverlayView = row
                     progressCountdownView = countdownTv
                     progressClipDrawable = clipDrawable
                 }
-            } else {
-                progressCountdownView?.text = reverseTimer
-                progressClipDrawable?.level = clipLevel
+            }
+
+            FloatingBarStyle.CORNER_PILL -> {
+                val pill = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                    background = GradientDrawable().apply {
+                        setColor(if (isPureBlack) Color.argb(235, 0, 0, 0) else Color.argb(228, 10, 22, 30))
+                        cornerRadius = dp(999).toFloat()
+                        setStroke(dp(1), withAlpha(accentColor, 175))
+                    }
+                }
+                val baseTrack = GradientDrawable().apply {
+                    setColor(accentColor)
+                    cornerRadius = dp(999).toFloat()
+                }
+                val advancingConsume = GradientDrawable().apply {
+                    setColor(consumeColor)
+                    cornerRadius = dp(999).toFloat()
+                }
+                val clipDrawable = ClipDrawable(advancingConsume, Gravity.START, ClipDrawable.HORIZONTAL).apply {
+                    level = clipLevel
+                }
+                val lineView = View(context).apply {
+                    background = LayerDrawable(arrayOf(baseTrack, clipDrawable))
+                }
+                val countdownTv = TextView(context).apply {
+                    text = reverseTimer
+                    setTextColor(accentColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    typeface = Typeface.MONOSPACE
+                    maxLines = 1
+                }
+                pill.addView(lineView, LinearLayout.LayoutParams(dp(56), dp(3)))
+                pill.addView(
+                    countdownTv,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { marginStart = dp(8) },
+                )
+                val params = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT,
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.END
+                    x = dp(12)
+                    y = statusBarOffset + dp(2)
+                }
+                runCatching {
+                    windowManager.addView(pill, params)
+                    progressOverlayView = pill
+                    progressCountdownView = countdownTv
+                    progressClipDrawable = clipDrawable
+                }
+            }
+
+            FloatingBarStyle.SEGMENTED_BLOCKS -> {
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(2), dp(12), dp(2))
+                }
+                val segmentsRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val count = 12
+                val activeCount = kotlin.math.ceil((remainingFraction * count).toDouble()).toInt().coerceIn(0, count)
+                val createdSegments = ArrayList<View>(count)
+                for (i in 0 until count) {
+                    val seg = View(context).apply {
+                        val isLit = i < activeCount
+                        background = GradientDrawable().apply {
+                            setColor(if (isLit) accentColor else withAlpha(accentColor, 52))
+                            cornerRadius = dp(999).toFloat()
+                        }
+                    }
+                    val lp = LinearLayout.LayoutParams(0, dp(3), 1f).apply {
+                        if (i > 0) marginStart = dp(3)
+                    }
+                    segmentsRow.addView(seg, lp)
+                    createdSegments.add(seg)
+                }
+                val countdownTv = TextView(context).apply {
+                    text = reverseTimer
+                    setTextColor(accentColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    typeface = Typeface.MONOSPACE
+                    setShadowLayer(4f, 0f, 1f, Color.BLACK)
+                    maxLines = 1
+                }
+                row.addView(segmentsRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(
+                    countdownTv,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { marginStart = dp(8) },
+                )
+                val params = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT,
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                    y = statusBarOffset
+                }
+                runCatching {
+                    windowManager.addView(row, params)
+                    progressOverlayView = row
+                    progressCountdownView = countdownTv
+                    segmentedViews = createdSegments
+                }
+            }
+
+            FloatingBarStyle.HORIZON_FADE -> {
+                val containerW = (context.resources.displayMetrics.widthPixels * 0.72f).toInt().coerceAtLeast(dp(180))
+                horizonContainerWidthPx = containerW
+                val column = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(dp(8), dp(2), dp(8), dp(2))
+                }
+                val trackFrame = FrameLayout(context).apply {
+                    background = GradientDrawable().apply {
+                        setColor(withAlpha(accentColor, 46))
+                        cornerRadius = dp(999).toFloat()
+                    }
+                }
+                val fillView = View(context).apply {
+                    background = GradientDrawable().apply {
+                        setColor(accentColor)
+                        cornerRadius = dp(999).toFloat()
+                    }
+                }
+                trackFrame.addView(
+                    fillView,
+                    FrameLayout.LayoutParams(
+                        (containerW * remainingFraction).toInt().coerceAtLeast(dp(4)),
+                        dp(3),
+                        Gravity.CENTER,
+                    ),
+                )
+                val countdownTv = TextView(context).apply {
+                    text = reverseTimer
+                    setTextColor(accentColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    typeface = Typeface.MONOSPACE
+                    setShadowLayer(4f, 0f, 1f, Color.BLACK)
+                    maxLines = 1
+                }
+                column.addView(trackFrame, LinearLayout.LayoutParams(containerW, dp(3)))
+                column.addView(
+                    countdownTv,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(2) },
+                )
+                val params = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT,
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                    y = statusBarOffset
+                }
+                runCatching {
+                    windowManager.addView(column, params)
+                    progressOverlayView = column
+                    progressCountdownView = countdownTv
+                    horizonFillView = fillView
+                }
             }
         }
     }
 
     fun hideFloatingProgressBar() {
+        mainHandler.post { removeProgressViewImmediate() }
+    }
+
+    private fun removeProgressViewImmediate() {
+        progressOverlayView?.let { view ->
+            runCatching { windowManager.removeView(view) }
+        }
+        progressOverlayView = null
+        progressCountdownView = null
+        progressClipDrawable = null
+        horizonFillView = null
+        segmentedViews = emptyList()
+        currentBarStyle = null
+    }
+
+    /**
+     * Circular ring around the front punch-hole camera cutout (NO rectangular/trapezoid notch shapes).
+     * Tapping the circle blooms an interactive info Hub; tapping again closes it cleanly.
+     */
+    fun updateCameraHoleRing(
+        visibility: CameraRingVisibility,
+        accentArgb: Int,
+        isPureBlack: Boolean,
+        activeLabel: String?,
+        remainingText: String?,
+        progressFraction: Float,
+        batteryPercent: Int,
+        filteredNotificationsCount: Int,
+        wakeOnAutoHide: Boolean = false,
+    ) {
+        if (!canShowOverlay()) return
+        val resolvedAccent = if (isPureBlack) Color.WHITE else accentArgb
+        val snapshot = CameraRingSnapshot(
+            visibility = visibility,
+            accentArgb = resolvedAccent,
+            isPureBlack = isPureBlack,
+            activeLabel = activeLabel,
+            remainingText = remainingText,
+            progressFraction = progressFraction.coerceIn(0f, 1f),
+            batteryPercent = batteryPercent.coerceIn(0, 100),
+            filteredNotificationsCount = filteredNotificationsCount.coerceAtLeast(0),
+        )
         mainHandler.post {
-            progressOverlayView?.let { view ->
-                runCatching { windowManager.removeView(view) }
+            lastCameraState = snapshot
+            cameraAutoHideRunnable?.let { mainHandler.removeCallbacks(it) }
+            cameraAutoHideRunnable = null
+
+            when (visibility) {
+                CameraRingVisibility.HIDDEN -> {
+                    removeCameraOverlaysImmediate()
+                    return@post
+                }
+                CameraRingVisibility.AUTO_HIDE -> {
+                    val hasAlert = !activeLabel.isNullOrBlank() || filteredNotificationsCount > 0 || wakeOnAutoHide
+                    if (!hasAlert && !cameraHubExpanded) {
+                        removeCameraOverlaysImmediate()
+                        return@post
+                    }
+                    ensureCameraRingAttached(snapshot)
+                    if (cameraHubExpanded) {
+                        refreshCameraHubCard(snapshot)
+                    } else {
+                        val hideTask = Runnable {
+                            if (!cameraHubExpanded) {
+                                removeCameraOverlaysImmediate()
+                            }
+                        }
+                        cameraAutoHideRunnable = hideTask
+                        mainHandler.postDelayed(hideTask, 4_500L)
+                    }
+                }
+                CameraRingVisibility.ALWAYS -> {
+                    ensureCameraRingAttached(snapshot)
+                    if (cameraHubExpanded) {
+                        refreshCameraHubCard(snapshot)
+                    }
+                }
             }
-            progressOverlayView = null
-            progressCountdownView = null
-            progressClipDrawable = null
         }
     }
+
+    fun hideCameraHoleRing() {
+        mainHandler.post { removeCameraOverlaysImmediate() }
+    }
+
+    private fun ensureCameraRingAttached(snapshot: CameraRingSnapshot) {
+        val ringColor = if (snapshot.activeLabel != null) snapshot.accentArgb else withAlpha(snapshot.accentArgb, 210)
+        val drawable = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(2), ringColor)
+        }
+        val existing = cameraRingView
+        if (existing != null) {
+            existing.background = drawable
+            return
+        }
+        val ringView = View(context).apply {
+            background = drawable
+            contentDescription = "Camera Hole Dynamic Ring"
+            setOnClickListener {
+                cameraHubExpanded = !cameraHubExpanded
+                val state = lastCameraState ?: return@setOnClickListener
+                if (cameraHubExpanded) {
+                    cameraAutoHideRunnable?.let { r -> mainHandler.removeCallbacks(r) }
+                    refreshCameraHubCard(state)
+                } else {
+                    removeCameraHubImmediate()
+                    if (state.visibility == CameraRingVisibility.AUTO_HIDE) {
+                        val hideTask = Runnable {
+                            if (!cameraHubExpanded) removeCameraOverlaysImmediate()
+                        }
+                        cameraAutoHideRunnable = hideTask
+                        mainHandler.postDelayed(hideTask, 3_000L)
+                    }
+                }
+            }
+        }
+        val ringSize = dp(32)
+        val params = WindowManager.LayoutParams(
+            ringSize,
+            ringSize,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(6)
+        }
+        runCatching {
+            windowManager.addView(ringView, params)
+            cameraRingView = ringView
+        }
+    }
+
+    private fun refreshCameraHubCard(snapshot: CameraRingSnapshot) {
+        removeCameraHubImmediate()
+        val accent = snapshot.accentArgb
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            background = GradientDrawable().apply {
+                setColor(if (snapshot.isPureBlack) Color.argb(242, 0, 0, 0) else Color.argb(238, 10, 21, 29))
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), withAlpha(accent, 140))
+            }
+            setOnClickListener {
+                cameraHubExpanded = false
+                removeCameraHubImmediate()
+            }
+        }
+
+        val topRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleTv = TextView(context).apply {
+            text = "MINIMALIST HUB"
+            setTextColor(accent)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.08f
+        }
+        val batteryTv = TextView(context).apply {
+            text = "BAT ${snapshot.batteryPercent}%"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.MONOSPACE
+        }
+        topRow.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        topRow.addView(batteryTv)
+
+        val sessionTv = TextView(context).apply {
+            text = if (snapshot.activeLabel != null && snapshot.remainingText != null) {
+                "${snapshot.activeLabel} · ${snapshot.remainingText} remaining"
+            } else {
+                "Focus Clear · No active app timer"
+            }
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(8), 0, dp(4))
+        }
+
+        val summaryTv = TextView(context).apply {
+            val dayLeft = (LauncherUtils.dayRemainingFraction() * 100).toInt()
+            text = "Day left: $dayLeft%  •  Filtered: ${snapshot.filteredNotificationsCount}  •  Tap to close"
+            setTextColor(Color.parseColor("#B8C4C2"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        }
+
+        card.addView(topRow)
+        card.addView(sessionTv)
+        card.addView(summaryTv)
+
+        val params = WindowManager.LayoutParams(
+            dp(296),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = statusBarHeightPx() + dp(10)
+        }
+        runCatching {
+            windowManager.addView(card, params)
+            cameraHubView = card
+        }
+    }
+
+    private fun removeCameraHubImmediate() {
+        cameraHubView?.let { runCatching { windowManager.removeView(it) } }
+        cameraHubView = null
+    }
+
+    private fun removeCameraOverlaysImmediate() {
+        cameraAutoHideRunnable?.let { mainHandler.removeCallbacks(it) }
+        cameraAutoHideRunnable = null
+        cameraHubExpanded = false
+        removeCameraHubImmediate()
+        cameraRingView?.let { runCatching { windowManager.removeView(it) } }
+        cameraRingView = null
+    }
+
+    private fun statusBarHeightPx(): Int {
+        val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) context.resources.getDimensionPixelSize(id) else dp(28)
+    }
+
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
     fun showFloatingBanner(message: String) {
         if (!canShowOverlay()) return

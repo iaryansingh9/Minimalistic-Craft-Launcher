@@ -112,11 +112,18 @@ class LocalRecordsCodecTest {
                 providerClass = "com.example.calendar.MonthWidget",
                 label = "Calendar",
                 size = com.minimalistic.craftlauncher.data.model.WidgetSize.LARGE,
+                widthPercent = 0.72f,
+                customHeightDp = 248,
             ),
         )
         assertEquals(
             hosted,
             LocalRecordsCodec.decodeHostedWidgets(LocalRecordsCodec.encodeHostedWidgets(hosted)),
         )
+
+        val widths = mapOf(BuiltInWidgetType.HABIT_COUNTDOWN to 0.78f)
+        val heights = mapOf(BuiltInWidgetType.HABIT_COUNTDOWN to 260)
+        assertEquals(widths, LocalRecordsCodec.decodeBuiltInWidgetWidths(LocalRecordsCodec.encodeBuiltInWidgetWidths(widths)))
+        assertEquals(heights, LocalRecordsCodec.decodeBuiltInWidgetHeights(LocalRecordsCodec.encodeBuiltInWidgetHeights(heights)))
     }
 }

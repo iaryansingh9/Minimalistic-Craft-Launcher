@@ -3,10 +3,14 @@ package com.minimalistic.craftlauncher.data.repository
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
 import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
+import com.minimalistic.craftlauncher.data.model.CameraRingVisibility
 import com.minimalistic.craftlauncher.data.model.ChargingAnimationStyle
 import com.minimalistic.craftlauncher.data.model.ClockFormat
+import com.minimalistic.craftlauncher.data.model.ClockRingShape
 import com.minimalistic.craftlauncher.data.model.ClockStyle
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
+import com.minimalistic.craftlauncher.data.model.DrawerLayoutMode
+import com.minimalistic.craftlauncher.data.model.FloatingBarStyle
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
 import com.minimalistic.craftlauncher.data.model.GestureAction
@@ -16,6 +20,7 @@ import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
+import com.minimalistic.craftlauncher.data.model.WallpaperPreset
 import com.minimalistic.craftlauncher.data.model.WidgetSize
 import kotlinx.coroutines.flow.Flow
 
@@ -37,7 +42,21 @@ interface PreferencesRepository {
 
     suspend fun setGridColumns(columns: Int)
 
+    suspend fun setDrawerLayoutMode(mode: DrawerLayoutMode)
+
+    suspend fun setDrawerIconSizeDp(sizeDp: Int)
+
+    suspend fun setShowDrawerRecentApps(show: Boolean)
+
+    suspend fun setShowDrawerFavoriteApps(show: Boolean)
+
     suspend fun setThemeMode(themeMode: ThemeMode)
+
+    suspend fun setWallpaperPreset(preset: WallpaperPreset)
+
+    suspend fun setLiveWallpaperEnabled(enabled: Boolean)
+
+    suspend fun setGlassBlurIntensity(intensity: Float)
 
     suspend fun setCustomThemeColors(bgColorArgb: Long, accentColorArgb: Long)
 
@@ -56,6 +75,8 @@ interface PreferencesRepository {
     suspend fun setClockFormat(clockFormat: ClockFormat)
 
     suspend fun setClockStyle(clockStyle: ClockStyle)
+
+    suspend fun setClockRingShape(shape: ClockRingShape)
 
     suspend fun setHomeRingMode(mode: HomeRingMode)
 
@@ -99,10 +120,14 @@ interface PreferencesRepository {
 
     suspend fun setDoubleTapToLock(enabled: Boolean)
 
-    // Mindful Launch Delay & In-App Time Reminder
+    // Camera-Hole Dynamic Ring & Mindful Launch Delay / In-App Time Reminder
+    suspend fun setCameraRingVisibility(visibility: CameraRingVisibility)
+
     suspend fun setInAppReminderActive(active: Boolean)
 
     suspend fun setFloatingProgressBar(enabled: Boolean)
+
+    suspend fun setFloatingBarStyle(style: FloatingBarStyle)
 
     suspend fun setFloatingProgressBarAllApps(allApps: Boolean)
 
@@ -167,9 +192,13 @@ interface PreferencesRepository {
 
     suspend fun setBuiltInWidgetSize(type: BuiltInWidgetType, size: WidgetSize)
 
+    suspend fun setBuiltInWidgetDimensions(type: BuiltInWidgetType, widthPercent: Float, heightDp: Int)
+
     suspend fun addHostedWidget(widget: HostedWidgetRecord)
 
     suspend fun setHostedWidgetSize(appWidgetId: Int, size: WidgetSize)
+
+    suspend fun setHostedWidgetDimensions(appWidgetId: Int, widthPercent: Float, heightDp: Int)
 
     suspend fun removeHostedWidget(appWidgetId: Int)
 

@@ -70,6 +70,48 @@ object LocalRecordsCodec {
         return result
     }
 
+    fun encodeBuiltInWidgetWidths(widths: Map<BuiltInWidgetType, Float>): String =
+        widths.entries.sortedBy { it.key.name }.joinToString(LIST_SEP) { (k, v) ->
+            "${k.name}:${v.coerceIn(0.55f, 1.0f)}"
+        }
+
+    fun decodeBuiltInWidgetWidths(raw: String?): Map<BuiltInWidgetType, Float> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val result = LinkedHashMap<BuiltInWidgetType, Float>()
+        raw.split(LIST_SEP).forEach { pair ->
+            val parts = pair.split(":")
+            if (parts.size == 2) {
+                val type = runCatching { BuiltInWidgetType.valueOf(parts[0].trim()) }.getOrNull()
+                val width = parts[1].trim().toFloatOrNull()?.coerceIn(0.55f, 1.0f)
+                if (type != null && width != null) {
+                    result[type] = width
+                }
+            }
+        }
+        return result
+    }
+
+    fun encodeBuiltInWidgetHeights(heights: Map<BuiltInWidgetType, Int>): String =
+        heights.entries.sortedBy { it.key.name }.joinToString(LIST_SEP) { (k, v) ->
+            "${k.name}:${v.coerceIn(72, 340)}"
+        }
+
+    fun decodeBuiltInWidgetHeights(raw: String?): Map<BuiltInWidgetType, Int> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val result = LinkedHashMap<BuiltInWidgetType, Int>()
+        raw.split(LIST_SEP).forEach { pair ->
+            val parts = pair.split(":")
+            if (parts.size == 2) {
+                val type = runCatching { BuiltInWidgetType.valueOf(parts[0].trim()) }.getOrNull()
+                val h = parts[1].trim().toIntOrNull()?.coerceIn(72, 340)
+                if (type != null && h != null) {
+                    result[type] = h
+                }
+            }
+        }
+        return result
+    }
+
     fun encodeGestureAction(action: GestureAction): String {
         val pkg = action.packageName.orEmpty()
         return "${action.type.name}$FIELD_SEP${enc(pkg)}"
@@ -215,6 +257,8 @@ object LocalRecordsCodec {
                 enc(w.providerClass),
                 enc(w.label),
                 w.size.name,
+                w.widthPercent.coerceIn(0.55f, 1.0f).toString(),
+                w.customHeightDp.coerceIn(72, 340).toString(),
             ).joinToString(FIELD_SEP)
         }
 
@@ -233,6 +277,16 @@ object LocalRecordsCodec {
                 } else {
                     WidgetSize.MEDIUM
                 }
+                val widthPercent = if (parts.size >= 6) {
+                    parts[5].trim().toFloatOrNull()?.coerceIn(0.55f, 1.0f) ?: 1.0f
+                } else {
+                    1.0f
+                }
+                val customHeight = if (parts.size >= 7) {
+                    parts[6].trim().toIntOrNull()?.coerceIn(72, 340) ?: size.heightDp
+                } else {
+                    size.heightDp
+                }
                 if (pkg.isBlank() || cls.isBlank()) return@mapNotNull null
                 HostedWidgetRecord(
                     appWidgetId = id,
@@ -240,6 +294,8 @@ object LocalRecordsCodec {
                     providerClass = cls,
                     label = label.ifBlank { pkg },
                     size = size,
+                    widthPercent = widthPercent,
+                    customHeightDp = customHeight,
                 )
             }
     }

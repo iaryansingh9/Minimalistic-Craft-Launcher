@@ -129,12 +129,15 @@ fun MinimalSectionCard(
 ) {
     val glass = com.minimalistic.craftlauncher.ui.theme.LocalLauncherGlass.current
     val resolvedContainer = when {
-        glass.isFrostedGlass -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.44f)
+        glass.isFrostedGlass -> {
+            val cardAlpha = (0.34f + glass.glassBlurIntensity * 0.28f).coerceIn(0.32f, 0.72f)
+            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = cardAlpha)
+        }
         glass.hasWallpaper -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f)
         else -> MaterialTheme.colorScheme.surfaceContainerLow
     }
     val resolvedBorder = if (glass.isFrostedGlass) {
-        Color.White.copy(alpha = 0.28f)
+        MaterialTheme.colorScheme.onBackground.copy(alpha = 0.20f + glass.glassBlurIntensity * 0.08f)
     } else {
         borderColor
     }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -75,18 +76,21 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minimalistic.craftlauncher.R
 import com.minimalistic.craftlauncher.data.model.AppInfo
+import com.minimalistic.craftlauncher.data.model.DrawerLayoutMode
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.ui.theme.LocalLauncherGlass
 import com.minimalistic.craftlauncher.ui.theme.launcherBackdropColor
 import com.minimalistic.craftlauncher.util.AppIconLoader
 import com.minimalistic.craftlauncher.util.LauncherUtils
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @Composable
 fun AppDrawerSheet(
@@ -101,6 +105,7 @@ fun AppDrawerSheet(
     onDismiss: () -> Unit,
     focusSearchTrigger: Int = 0,
     isLoading: Boolean = false,
+    dismissDirectionHint: Int = 0, // 0 = swipe down closes, -1 = left drawer, +1 = right drawer
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -113,18 +118,40 @@ fun AppDrawerSheet(
     val filteredApps = remember(apps, searchQuery) {
         LauncherUtils.filterApps(apps, searchQuery)
     }
-    val recentApps = remember(apps, searchQuery) {
-        if (searchQuery.isBlank()) LauncherUtils.getRecentlyInstalledApps(apps, maxItems = 3)
-        else emptyList()
+    val favoriteApps = remember(apps, pinnedPackages, searchQuery, preferences.showDrawerFavoriteApps) {
+        if (searchQuery.isBlank() && preferences.showDrawerFavoriteApps) {
+            LauncherUtils.resolvePinnedApps(apps, pinnedPackages)
+        } else {
+            emptyList()
+        }
+    }
+    val recentApps = remember(apps, searchQuery, preferences.showDrawerRecentApps) {
+        if (searchQuery.isBlank() && preferences.showDrawerRecentApps) {
+            LauncherUtils.getRecentlyInstalledApps(apps, maxItems = 3)
+        } else {
+            emptyList()
+        }
     }
     val sectionIndices = remember(filteredApps) {
         LauncherUtils.buildSectionIndices(filteredApps)
     }
     val alphabet = remember { ('A'..'Z').map { it.toString() } + "#" }
 
+    val effectiveShowIcons = when (preferences.drawerLayoutMode) {
+        DrawerLayoutMode.CLASSIC_TEXT_LIST -> preferences.showDrawerAppIcons
+        DrawerLayoutMode.LIST_WITH_ICONS -> true
+        DrawerLayoutMode.GRID_COLUMNS -> true
+    }
+    val isGridMode = preferences.drawerLayoutMode == DrawerLayoutMode.GRID_COLUMNS
+    val gridColumns = preferences.gridColumns.coerceIn(
+        LauncherPreferences.MIN_GRID_COLUMNS,
+        LauncherPreferences.MAX_GRID_COLUMNS,
+    )
+    val iconSizeDp = preferences.drawerIconSizeDp.coerceIn(20, 56)
+
     var activeIndexLetter by remember { mutableStateOf<String?>(null) }
     var overscrollCloseAccumulator by remember { mutableFloatStateOf(0f) }
-    val closeThresholdPx = remember(density) { with(density) { 64.dp.toPx() } }
+    val closeThresholdPx = remember(density) { with(density) { 60.dp.toPx() } }
 
     LaunchedEffect(preferences.autoFocusSearch, focusSearchTrigger) {
         if (preferences.autoFocusSearch || focusSearchTrigger > 0) {
@@ -143,7 +170,7 @@ fun AppDrawerSheet(
                     listState.firstVisibleItemScrollOffset == 0
                 if (source == NestedScrollSource.UserInput && isAtTop && available.y > 0f) {
                     overscrollCloseAccumulator += available.y
-                    if (overscrollCloseAccumulator >= closeThresholdPx * 1.4f) {
+                    if (overscrollCloseAccumulator >= closeThresholdPx * 1.35f) {
                         overscrollCloseAccumulator = 0f
                         onDismiss()
                     }
@@ -156,7 +183,7 @@ fun AppDrawerSheet(
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 val isAtTop = listState.firstVisibleItemIndex == 0 &&
                     listState.firstVisibleItemScrollOffset == 0
-                if (isAtTop && (overscrollCloseAccumulator >= closeThresholdPx || available.y > 1400f)) {
+                if (isAtTop && (overscrollCloseAccumulator >= closeThresholdPx || available.y > 1250f)) {
                     overscrollCloseAccumulator = 0f
                     onDismiss()
                 } else {
@@ -167,13 +194,40 @@ fun AppDrawerSheet(
         }
     }
 
-    // Offset for items above main alphabetical list: recent header (1) + recent items (N) + divider (1)
-    val recentSectionOffset = if (recentApps.isNotEmpty()) recentApps.size + 2 else 0
+    val favoriteSectionOffset = if (favoriteApps.isNotEmpty()) 2 else 0
+    val recentSectionOffset = if (recentApps.isNotEmpty()) {
+        if (isGridMode) 3 else recentApps.size + 2
+    } else {
+        0
+    }
+    val mainListOffset = favoriteSectionOffset + recentSectionOffset
+
+    val horizontalDismissModifier = if (dismissDirectionHint != 0) {
+        Modifier.pointerInput(dismissDirectionHint, onDismiss) {
+            var totalDx = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { totalDx = 0f },
+                onHorizontalDrag = { _, dragAmount -> totalDx += dragAmount },
+                onDragEnd = {
+                    val threshold = 64.dp.toPx()
+                    if ((dismissDirectionHint < 0 && totalDx < -threshold) ||
+                        (dismissDirectionHint > 0 && totalDx > threshold) ||
+                        abs(totalDx) > 120.dp.toPx()
+                    ) {
+                        onDismiss()
+                    }
+                },
+            )
+        }
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(launcherBackdropColor(forOverlayDrawerOrScreen = true))
+            .then(horizontalDismissModifier)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
@@ -188,12 +242,8 @@ fun AppDrawerSheet(
                         var dy = 0f
                         detectVerticalDragGestures(
                             onDragStart = { dy = 0f },
-                            onVerticalDrag = { _, dragAmount ->
-                                dy += dragAmount
-                            },
-                            onDragEnd = {
-                                if (dy > 42.dp.toPx()) onDismiss()
-                            },
+                            onVerticalDrag = { _, dragAmount -> dy += dragAmount },
+                            onDragEnd = { if (dy > 42.dp.toPx()) onDismiss() },
                         )
                     }
                     .padding(top = 10.dp, bottom = 6.dp),
@@ -203,79 +253,107 @@ fun AppDrawerSheet(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f),
                     modifier = Modifier
-                        .width(40.dp)
+                        .width(42.dp)
                         .height(4.dp)
                         .clickable(onClick = onDismiss),
                 ) {}
             }
 
-            // Search bar with magnifying glass icon on the right
+            // Top Search Bar + Integrated Settings Gear Button cleanly aligned beside Search
             val searchContainer = when {
-                glass.isFrostedGlass -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.52f)
+                glass.isFrostedGlass -> MaterialTheme.colorScheme.surfaceContainerLow.copy(
+                    alpha = (0.44f + glass.glassBlurIntensity * 0.24f).coerceIn(0.42f, 0.72f),
+                )
                 glass.hasWallpaper -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.86f)
                 else -> MaterialTheme.colorScheme.surfaceContainerLow
             }
-            Surface(
-                shape = CircleShape,
-                color = searchContainer,
-                border = BorderStroke(
-                    1.dp,
-                    if (glass.isFrostedGlass) Color.White.copy(alpha = 0.28f) else MaterialTheme.colorScheme.outlineVariant,
-                ),
+            val glassBorderColor = if (glass.isFrostedGlass) {
+                MaterialTheme.colorScheme.onBackground.copy(alpha = 0.24f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    shape = CircleShape,
+                    color = searchContainer,
+                    border = BorderStroke(1.dp, glassBorderColor),
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (searchQuery.isEmpty()) {
-                            Text(
-                                text = "Search apps…",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = "Search apps…",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        filteredApps.firstOrNull()?.let(onAppClick)
+                                    },
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(focusRequester),
                             )
                         }
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = MaterialTheme.colorScheme.onBackground,
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(
-                                onSearch = {
-                                    filteredApps.firstOrNull()?.let(onAppClick)
-                                },
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequester),
-                        )
-                    }
-                    if (searchQuery.isNotEmpty()) {
+                        if (searchQuery.isNotEmpty()) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = "Clear search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clickable { onSearchQueryChange("") },
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
                         Icon(
-                            painter = painterResource(R.drawable.ic_close),
-                            contentDescription = "Clear search",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clickable { onSearchQueryChange("") },
+                            painter = painterResource(R.drawable.ic_search),
+                            contentDescription = "Search apps",
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(20.dp),
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
                     }
-                    Icon(
-                        painter = painterResource(R.drawable.ic_search),
-                        contentDescription = "Search apps",
-                        tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(20.dp),
-                    )
+                }
+
+                // Settings Gear beside Search Bar (no bottom-right floating clutter)
+                Surface(
+                    shape = CircleShape,
+                    color = searchContainer,
+                    border = BorderStroke(1.dp, glassBorderColor),
+                    modifier = Modifier.size(46.dp),
+                ) {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_settings),
+                            contentDescription = "Launcher settings",
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
 
@@ -309,38 +387,123 @@ fun AppDrawerSheet(
                         )
                     }
                 } else {
+                    val rightContentPadding = if (isGridMode) 20.dp else 44.dp
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            start = 24.dp,
-                            end = 44.dp,
+                            start = 20.dp,
+                            end = rightContentPadding,
                             top = 10.dp,
-                            bottom = 84.dp,
+                            bottom = 32.dp,
                         ),
                     ) {
+                        // Optional Favorites Section at Top
+                        if (favoriteApps.isNotEmpty()) {
+                            item(key = "fav_header") {
+                                Text(
+                                    text = "FAVORITES",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                                )
+                            }
+                            item(key = "fav_row") {
+                                Column {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        favoriteApps.take(4).forEach { fav ->
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = searchContainer,
+                                                border = BorderStroke(0.9.dp, glassBorderColor),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .combinedClickable(
+                                                        onClick = { onAppClick(fav) },
+                                                        onLongClick = {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            onAppLongPress(fav)
+                                                        },
+                                                    ),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                ) {
+                                                    if (effectiveShowIcons) {
+                                                        AppIconBox(
+                                                            packageName = fav.packageName,
+                                                            iconSizeDp = iconSizeDp.coerceAtMost(36),
+                                                            monochromeMode = preferences.monochromeMode,
+                                                        )
+                                                        Spacer(modifier = Modifier.height(6.dp))
+                                                    }
+                                                    Text(
+                                                        text = fav.label,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.onBackground,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        textAlign = TextAlign.Center,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                        modifier = Modifier.padding(vertical = 12.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Optional Recently Installed Section
                         if (recentApps.isNotEmpty()) {
                             item(key = "recent_header") {
                                 Text(
                                     text = "RECENTLY INSTALLED",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
                                 )
                             }
-                            items(recentApps, key = { "recent_${it.packageName}" }) { recent ->
-                                DrawerAppRow(
-                                    app = recent,
-                                    isPinned = recent.packageName in pinnedPackages,
-                                    showIcon = preferences.showDrawerAppIcons,
-                                    monochromeMode = preferences.monochromeMode,
-                                    fontScale = preferences.fontSizeScale.multiplier,
-                                    onClick = { onAppClick(recent) },
-                                    onLongClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onAppLongPress(recent)
-                                    },
-                                )
+                            if (isGridMode) {
+                                item(key = "recent_grid") {
+                                    DrawerGridRow(
+                                        rowApps = recentApps,
+                                        columns = gridColumns.coerceAtLeast(recentApps.size),
+                                        pinnedPackages = pinnedPackages,
+                                        iconSizeDp = iconSizeDp,
+                                        monochromeMode = preferences.monochromeMode,
+                                        fontScale = preferences.fontSizeScale.multiplier,
+                                        onAppClick = onAppClick,
+                                        onAppLongPress = { app ->
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onAppLongPress(app)
+                                        },
+                                    )
+                                }
+                            } else {
+                                items(recentApps, key = { "recent_${it.packageName}" }) { recent ->
+                                    DrawerAppRow(
+                                        app = recent,
+                                        isPinned = recent.packageName in pinnedPackages,
+                                        showIcon = effectiveShowIcons,
+                                        iconSizeDp = iconSizeDp,
+                                        monochromeMode = preferences.monochromeMode,
+                                        fontScale = preferences.fontSizeScale.multiplier,
+                                        onClick = { onAppClick(recent) },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onAppLongPress(recent)
+                                        },
+                                    )
+                                }
                             }
                             item(key = "recent_divider") {
                                 HorizontalDivider(
@@ -350,25 +513,49 @@ fun AppDrawerSheet(
                             }
                         }
 
-                        items(filteredApps, key = { it.packageName }) { app ->
-                            DrawerAppRow(
-                                app = app,
-                                isPinned = app.packageName in pinnedPackages,
-                                showIcon = preferences.showDrawerAppIcons,
-                                monochromeMode = preferences.monochromeMode,
-                                fontScale = preferences.fontSizeScale.multiplier,
-                                onClick = { onAppClick(app) },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onAppLongPress(app)
-                                },
-                            )
+                        // Main Apps List OR Configurable Grid Columns (3 / 4 / 5)
+                        if (isGridMode) {
+                            val chunkedRows = filteredApps.chunked(gridColumns)
+                            items(
+                                items = chunkedRows,
+                                key = { row -> row.joinToString("_") { it.packageName } },
+                            ) { rowApps ->
+                                DrawerGridRow(
+                                    rowApps = rowApps,
+                                    columns = gridColumns,
+                                    pinnedPackages = pinnedPackages,
+                                    iconSizeDp = iconSizeDp,
+                                    monochromeMode = preferences.monochromeMode,
+                                    fontScale = preferences.fontSizeScale.multiplier,
+                                    onAppClick = onAppClick,
+                                    onAppLongPress = { app ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onAppLongPress(app)
+                                    },
+                                )
+                            }
+                        } else {
+                            items(filteredApps, key = { it.packageName }) { app ->
+                                DrawerAppRow(
+                                    app = app,
+                                    isPinned = app.packageName in pinnedPackages,
+                                    showIcon = effectiveShowIcons,
+                                    iconSizeDp = iconSizeDp,
+                                    monochromeMode = preferences.monochromeMode,
+                                    fontScale = preferences.fontSizeScale.multiplier,
+                                    onClick = { onAppClick(app) },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onAppLongPress(app)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
 
-                // Right-edge A-Z fast scroll index bar (shown when search is empty)
-                if (searchQuery.isBlank() && filteredApps.isNotEmpty()) {
+                // Right-edge A-Z fast scroll index bar (shown on Classic / List modes when search is empty)
+                if (!isGridMode && searchQuery.isBlank() && filteredApps.isNotEmpty()) {
                     var scrubberHeightPx by remember { mutableIntStateOf(1) }
                     val jumpToY: (Float) -> Unit = { posY ->
                         val ratio = (posY / scrubberHeightPx.coerceAtLeast(1).toFloat()).coerceIn(0f, 0.9999f)
@@ -380,7 +567,7 @@ fun AppDrawerSheet(
                             val targetAppIdx = sectionIndices[letter]
                             if (targetAppIdx != null) {
                                 coroutineScope.launch {
-                                    listState.scrollToItem(targetAppIdx + recentSectionOffset)
+                                    listState.scrollToItem(targetAppIdx + mainListOffset)
                                 }
                             }
                         }
@@ -393,7 +580,7 @@ fun AppDrawerSheet(
                             .width(30.dp)
                             .padding(vertical = 14.dp)
                             .onSizeChanged { scrubberHeightPx = it.height }
-                            .pointerInput(alphabet, sectionIndices, recentSectionOffset) {
+                            .pointerInput(alphabet, sectionIndices, mainListOffset) {
                                 detectTapGestures(
                                     onTap = { offset ->
                                         jumpToY(offset.y)
@@ -401,7 +588,7 @@ fun AppDrawerSheet(
                                     },
                                 )
                             }
-                            .pointerInput(alphabet, sectionIndices, recentSectionOffset) {
+                            .pointerInput(alphabet, sectionIndices, mainListOffset) {
                                 detectVerticalDragGestures(
                                     onDragStart = { offset -> jumpToY(offset.y) },
                                     onVerticalDrag = { change, _ ->
@@ -460,44 +647,14 @@ fun AppDrawerSheet(
                 }
             }
         }
-
-        // Bottom-right Settings gear button
-        Surface(
-            shape = CircleShape,
-            color = if (glass.isFrostedGlass) {
-                MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            },
-            border = BorderStroke(
-                1.dp,
-                if (glass.isFrostedGlass) Color.White.copy(alpha = 0.28f) else MaterialTheme.colorScheme.outlineVariant,
-            ),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 36.dp, bottom = 20.dp),
-        ) {
-            IconButton(onClick = onOpenSettings) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_settings),
-                    contentDescription = "Launcher settings",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-        }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DrawerAppRow(
-    app: AppInfo,
-    isPinned: Boolean,
-    showIcon: Boolean,
+private fun AppIconBox(
+    packageName: String,
+    iconSizeDp: Int,
     monochromeMode: Boolean,
-    fontScale: Float,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
 ) {
     val context = LocalContext.current
     val monoFilter = remember(monochromeMode) {
@@ -509,16 +666,100 @@ private fun DrawerAppRow(
     }
     val iconBitmap by produceState<ImageBitmap?>(
         initialValue = null,
-        key1 = app.packageName,
-        key2 = showIcon,
+        key1 = packageName,
     ) {
-        value = if (showIcon) {
-            AppIconLoader.loadIcon(context, app.packageName)
-        } else {
-            null
-        }
+        value = AppIconLoader.loadIcon(context, packageName)
     }
 
+    Box(
+        modifier = Modifier
+            .size(iconSizeDp.dp)
+            .clip(RoundedCornerShape((iconSizeDp * 0.24f).dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+        contentAlignment = Alignment.Center,
+    ) {
+        val bmp = iconBitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                colorFilter = monoFilter,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DrawerGridRow(
+    rowApps: List<AppInfo>,
+    columns: Int,
+    pinnedPackages: List<String>,
+    iconSizeDp: Int,
+    monochromeMode: Boolean,
+    fontScale: Float,
+    onAppClick: (AppInfo) -> Unit,
+    onAppLongPress: (AppInfo) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (col in 0 until columns) {
+            val app = rowApps.getOrNull(col)
+            if (app != null) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .combinedClickable(
+                            onClick = { onAppClick(app) },
+                            onLongClick = { onAppLongPress(app) },
+                        )
+                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    AppIconBox(
+                        packageName = app.packageName,
+                        iconSizeDp = iconSizeDp,
+                        monochromeMode = monochromeMode,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val pinnedSuffix = if (app.packageName in pinnedPackages) " ·" else ""
+                    Text(
+                        text = "${app.label}$pinnedSuffix",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = (12f * fontScale).sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DrawerAppRow(
+    app: AppInfo,
+    isPinned: Boolean,
+    showIcon: Boolean,
+    iconSizeDp: Int,
+    monochromeMode: Boolean,
+    fontScale: Float,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -531,24 +772,11 @@ private fun DrawerAppRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showIcon) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
-                contentAlignment = Alignment.Center,
-            ) {
-                val bmp = iconBitmap
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        colorFilter = monoFilter,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
+            AppIconBox(
+                packageName = app.packageName,
+                iconSizeDp = iconSizeDp.coerceIn(22, 46),
+                monochromeMode = monochromeMode,
+            )
             Spacer(modifier = Modifier.width(12.dp))
         }
 

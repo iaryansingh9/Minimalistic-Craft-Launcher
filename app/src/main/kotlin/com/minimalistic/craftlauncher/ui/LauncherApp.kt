@@ -4,25 +4,19 @@ import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.graphics.BitmapFactory
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -44,21 +39,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.minimalistic.craftlauncher.data.model.GestureActionType
 import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
+import com.minimalistic.craftlauncher.data.model.WallpaperPreset
 import com.minimalistic.craftlauncher.ui.blocking.BlockNowScreen
 import com.minimalistic.craftlauncher.ui.blocking.BlockedInterceptScreen
 import com.minimalistic.craftlauncher.ui.blocking.BlockingSchedulesScreen
@@ -75,7 +68,9 @@ import com.minimalistic.craftlauncher.ui.onboarding.OnboardingScreen
 import com.minimalistic.craftlauncher.ui.reels.ShortVideosBlockerScreen
 import com.minimalistic.craftlauncher.ui.screentime.ScreenTimeScreen
 import com.minimalistic.craftlauncher.ui.settings.SettingsScreen
+import com.minimalistic.craftlauncher.ui.theme.LauncherWallpaperLayer
 import com.minimalistic.craftlauncher.ui.theme.MinimalisticCraftLauncherTheme
+import com.minimalistic.craftlauncher.ui.theme.resolveEffectiveWallpaperPreset
 import com.minimalistic.craftlauncher.ui.widgets.HomeWidgetsScreen
 import com.minimalistic.craftlauncher.util.AppWidgetHostManager
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +93,11 @@ fun LauncherApp(viewModel: LauncherViewModel) {
     var batteryPercent by remember { mutableIntStateOf(100) }
     var blockNowPreselectedPackage by remember { mutableStateOf<String?>(null) }
     var drawerSearchTrigger by remember { mutableIntStateOf(0) }
+
+    // Live directional finger-tracking state for App Drawer (0=Bottom, -1=Left, 1=Right)
+    var isDraggingDrawer by remember { mutableStateOf(false) }
+    var drawerDragFraction by remember { mutableFloatStateOf(0f) }
+    var drawerOrigin by remember { mutableIntStateOf(0) }
 
     // Pending Android widget state during bind/configure activity flow
     var pendingWidgetProvider by remember { mutableStateOf<AppWidgetProviderInfo?>(null) }
@@ -192,6 +192,7 @@ fun LauncherApp(viewModel: LauncherViewModel) {
                 }
                 if (savedPath != null) {
                     viewModel.setCustomWallpaperPath(savedPath)
+                    viewModel.setWallpaperPreset(WallpaperPreset.CUSTOM_IMAGE)
                     viewModel.showMessage("Wallpaper updated")
                 } else {
                     viewModel.showMessage("Could not read selected image")
@@ -280,63 +281,55 @@ fun LauncherApp(viewModel: LauncherViewModel) {
         }
     }
 
+    val activePreset = resolveEffectiveWallpaperPreset(prefs)
+    val hasActiveWallpaper = activePreset != WallpaperPreset.PURE_BLACK
+    val hasCustomPhoto = activePreset == WallpaperPreset.CUSTOM_IMAGE && wallpaperBitmap != null
+
     MinimalisticCraftLauncherTheme(
         themeMode = prefs.themeMode,
         customBgColorArgb = prefs.customBgColorArgb,
         customAccentColorArgb = prefs.customAccentColorArgb,
-        hasWallpaper = wallpaperBitmap != null,
+        hasWallpaper = hasActiveWallpaper,
+        hasCustomImage = hasCustomPhoto,
         glassEffectEnabled = prefs.glassEffectEnabled,
+        glassBlurIntensity = prefs.glassBlurIntensity,
         monochromeMode = prefs.monochromeMode,
         fontSizeScale = prefs.fontSizeScale,
         fontFamily = prefs.fontFamily,
     ) {
-        val shouldBlurWallpaper = wallpaperBitmap != null &&
-            prefs.glassEffectEnabled &&
-            (uiState.isDrawerOpen || effectiveSubScreen != null)
-        val animatedWallpaperBlur by animateDpAsState(
-            targetValue = if (shouldBlurWallpaper) 26.dp else 0.dp,
-            animationSpec = tween(durationMillis = 220),
-            label = "wallpaper_glass_blur",
-        )
-        val homeParallaxScale by animateFloatAsState(
-            targetValue = if (uiState.isDrawerOpen || effectiveSubScreen != null) 0.96f else 1f,
+        val settledDrawerFraction by animateFloatAsState(
+            targetValue = if (uiState.isDrawerOpen && effectiveSubScreen == null) 1f else 0f,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMedium,
+                stiffness = Spring.StiffnessMediumLow,
             ),
-            label = "home_parallax_scale",
+            label = "drawer_open_progress",
         )
-        val monoWallpaperFilter = remember(prefs.monochromeMode) {
-            if (prefs.monochromeMode) {
-                ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-            } else {
-                null
-            }
+        val drawerFraction = if (isDraggingDrawer && effectiveSubScreen == null) {
+            drawerDragFraction.coerceIn(0f, 1f)
+        } else {
+            settledDrawerFraction.coerceIn(0f, 1f)
         }
+        val subScreenFadeProgress by animateFloatAsState(
+            targetValue = if (effectiveSubScreen != null) 1f else 0f,
+            animationSpec = tween(durationMillis = 180),
+            label = "subscreen_fade_progress",
+        )
+        val overlayVisibility = maxOf(drawerFraction, subScreenFadeProgress).coerceIn(0f, 1f)
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background),
         ) {
-            // Optional local 4K wallpaper with adaptive iOS frosted blur when Drawer or Settings open
-            wallpaperBitmap?.let { bmp ->
-                Image(
-                    bitmap = bmp,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    colorFilter = monoWallpaperFilter,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && animatedWallpaperBlur > 0.dp) {
-                                Modifier.blur(animatedWallpaperBlur)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                )
-            }
+            // Unified Wallpaper Layer (Aurora Dark/Light Live or Static, Pure Black, or 4K Photo)
+            // Applies smooth Liquid Glass blur ONLY when Drawer/Sub-Screen overlays appear!
+            LauncherWallpaperLayer(
+                preferences = prefs,
+                customWallpaperBitmap = wallpaperBitmap,
+                applyOverlayBlur = overlayVisibility > 0.08f,
+                modifier = Modifier.fillMaxSize(),
+            )
 
             Scaffold(
                 containerColor = Color.Transparent,
@@ -360,20 +353,52 @@ fun LauncherApp(viewModel: LauncherViewModel) {
                 ) {
                     val unusedTopZero = innerPadding.calculateTopPadding()
 
-                    // Base layer: Minimalist Craft Home Screen (smooth subtle scale when overlay sheets appear)
+                    // Base layer: Minimalist Craft Home Screen.
+                    // Fades smoothly to alpha=0 as Drawer or Settings open so Home clocks & icons NEVER bleed behind glass!
                     HomeScreen(
                         pinnedApps = uiState.pinnedApps,
                         preferences = prefs,
                         usageSummary = uiState.usageSummary,
                         widgetHostManager = widgetHostManager,
+                        filteredNotificationsCount = uiState.filteredNotifications.size,
                         onAppClick = viewModel::launchApp,
                         onAppLongPress = viewModel::openAppOptions,
-                        onOpenDrawer = { viewModel.openDrawer(focusSearch = false) },
+                        onOpenDrawer = {
+                            drawerOrigin = 0
+                            isDraggingDrawer = false
+                            viewModel.openDrawer(focusSearch = false)
+                        },
                         onOpenSettings = viewModel::openSettings,
-                        onSwipeUpGesture = viewModel::onSwipeUpGesture,
+                        onSwipeUpGesture = {
+                            if (prefs.swipeUpGesture.type == GestureActionType.OPEN_DRAWER) drawerOrigin = 0
+                            viewModel.onSwipeUpGesture()
+                        },
                         onSwipeDownGesture = viewModel::onSwipeDownGesture,
-                        onSwipeLeftGesture = viewModel::onSwipeLeftGesture,
-                        onSwipeRightGesture = viewModel::onSwipeRightGesture,
+                        onSwipeLeftGesture = {
+                            if (prefs.swipeLeftGesture.type == GestureActionType.OPEN_DRAWER) drawerOrigin = 1
+                            viewModel.onSwipeLeftGesture()
+                        },
+                        onSwipeRightGesture = {
+                            if (prefs.swipeRightGesture.type == GestureActionType.OPEN_DRAWER) drawerOrigin = -1
+                            viewModel.onSwipeRightGesture()
+                        },
+                        onDrawerDragStart = { origin ->
+                            drawerOrigin = origin
+                            isDraggingDrawer = true
+                            drawerDragFraction = 0.02f
+                        },
+                        onDrawerDragDelta = { frac ->
+                            drawerDragFraction = frac
+                        },
+                        onDrawerDragEnd = { shouldOpen ->
+                            isDraggingDrawer = false
+                            if (shouldOpen) {
+                                viewModel.openDrawer(focusSearch = false)
+                            } else {
+                                viewModel.closeDrawer()
+                            }
+                            drawerDragFraction = 0f
+                        },
                         onDoubleTapLock = viewModel::onDoubleTapHome,
                         onOpenDialer = viewModel::onDialerShortcutClick,
                         onOpenCamera = viewModel::onCameraShortcutClick,
@@ -381,8 +406,11 @@ fun LauncherApp(viewModel: LauncherViewModel) {
                         onTogglePrimaryHabitToday = viewModel::completePrimaryHabitToday,
                         onOpenHabits = { viewModel.openSubScreen(LauncherSubScreen.HABIT_TRACKER) },
                         onOpenBlockNow = { viewModel.openSubScreen(LauncherSubScreen.BLOCK_NOW) },
+                        onCameraRingVisibilityChange = viewModel::setCameraRingVisibility,
                         onBuiltInWidgetSizeChange = viewModel::setBuiltInWidgetSize,
+                        onBuiltInWidgetDimensionsChange = viewModel::setBuiltInWidgetDimensions,
                         onHostedWidgetSizeChange = viewModel::setHostedWidgetSize,
+                        onHostedWidgetDimensionsChange = viewModel::setHostedWidgetDimensions,
                         onRemoveHostedWidget = { widgetId ->
                             widgetHostManager.deleteAppWidgetId(widgetId)
                             viewModel.removeHostedWidget(widgetId)
@@ -393,29 +421,16 @@ fun LauncherApp(viewModel: LauncherViewModel) {
                             .fillMaxSize()
                             .graphicsLayer {
                                 val _ignore = unusedTopZero
-                                scaleX = homeParallaxScale
-                                scaleY = homeParallaxScale
+                                val homeAlpha = (1f - overlayVisibility * 1.45f).coerceIn(0f, 1f)
+                                alpha = homeAlpha
+                                val sc = 1f - overlayVisibility * 0.05f
+                                scaleX = sc
+                                scaleY = sc
                             },
                     )
 
-                    // Vertical App Drawer rising smoothly from bottom edge
-                    AnimatedVisibility(
-                        visible = uiState.isDrawerOpen && effectiveSubScreen == null,
-                        enter = slideInVertically(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                            initialOffsetY = { it },
-                        ) + fadeIn(tween(180)),
-                        exit = slideOutVertically(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMedium,
-                            ),
-                            targetOffsetY = { it },
-                        ) + fadeOut(tween(160)),
-                    ) {
+                    // Live Directional App Drawer (slides from Bottom, Left, or Right matching swipe origin)
+                    if (effectiveSubScreen == null && (drawerFraction > 0.005f || uiState.isDrawerOpen || isDraggingDrawer)) {
                         AppDrawerSheet(
                             apps = uiState.visibleDrawerApps,
                             pinnedPackages = uiState.pinnedPackageSet.toList(),
@@ -425,12 +440,27 @@ fun LauncherApp(viewModel: LauncherViewModel) {
                             onAppClick = viewModel::launchApp,
                             onAppLongPress = viewModel::openAppOptions,
                             onOpenSettings = {
+                                isDraggingDrawer = false
                                 viewModel.closeDrawer()
                                 viewModel.openSettings()
                             },
-                            onDismiss = viewModel::closeDrawer,
+                            onDismiss = {
+                                isDraggingDrawer = false
+                                viewModel.closeDrawer()
+                            },
                             focusSearchTrigger = drawerSearchTrigger,
                             isLoading = uiState.isLoading,
+                            dismissDirectionHint = drawerOrigin,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    when (drawerOrigin) {
+                                        -1 -> translationX = -(1f - drawerFraction) * size.width
+                                        1 -> translationX = (1f - drawerFraction) * size.width
+                                        else -> translationY = (1f - drawerFraction) * size.height
+                                    }
+                                    alpha = drawerFraction.coerceIn(0f, 1f)
+                                },
                         )
                     }
 
@@ -479,17 +509,28 @@ fun LauncherApp(viewModel: LauncherViewModel) {
                                 onBack = viewModel::navigateBackFromSubScreen,
                                 onNavigateSubScreen = viewModel::openSubScreen,
                                 onShowDrawerAppIconsChange = viewModel::setShowDrawerAppIcons,
+                                onDrawerLayoutModeChange = viewModel::setDrawerLayoutMode,
+                                onGridColumnsChange = viewModel::setGridColumns,
+                                onDrawerIconSizeDpChange = viewModel::setDrawerIconSizeDp,
+                                onShowDrawerRecentAppsChange = viewModel::setShowDrawerRecentApps,
+                                onShowDrawerFavoriteAppsChange = viewModel::setShowDrawerFavoriteApps,
                                 onMonochromeModeChange = viewModel::setMonochromeMode,
+                                onOpenColorCorrectionSettings = viewModel::openColorCorrectionSettings,
                                 onPhoneShortcutChange = viewModel::setPhoneShortcutPackage,
                                 onCameraShortcutChange = viewModel::setCameraShortcutPackage,
                                 onAlarmShortcutChange = viewModel::setAlarmShortcutPackage,
                                 onClockFormatChange = viewModel::setClockFormat,
                                 onClockStyleChange = viewModel::setClockStyle,
+                                onClockRingShapeChange = viewModel::setClockRingShape,
+                                onCameraRingVisibilityChange = viewModel::setCameraRingVisibility,
                                 onDateFormatChange = viewModel::setDateFormat,
                                 onChargingAnimationChange = viewModel::setShowChargingAnimation,
                                 onChargingAnimationStyleChange = viewModel::setChargingAnimationStyle,
                                 onToggleHiddenApp = viewModel::toggleHiddenApp,
                                 onAutoFocusSearchChange = viewModel::setAutoFocusSearch,
+                                onWallpaperPresetChange = viewModel::setWallpaperPreset,
+                                onLiveWallpaperChange = viewModel::setLiveWallpaperEnabled,
+                                onGlassBlurIntensityChange = viewModel::setGlassBlurIntensity,
                                 onThemeModeChange = viewModel::setThemeMode,
                                 onCustomThemeColorsChange = { bg, accent ->
                                     viewModel.setCustomThemeColors(bg, accent)
@@ -502,12 +543,14 @@ fun LauncherApp(viewModel: LauncherViewModel) {
                                         clearSavedWallpapers(context.filesDir)
                                     }
                                     viewModel.setCustomWallpaperPath(null)
+                                    viewModel.setWallpaperPreset(WallpaperPreset.AURORA_DARK)
                                     viewModel.showMessage("Wallpaper removed")
                                 },
                                 onGlassEffectChange = viewModel::setGlassEffectEnabled,
                                 onFontSizeScaleChange = viewModel::setFontSizeScale,
                                 onFontFamilyChange = viewModel::setFontFamily,
                                 onMatchingLockScreenChange = viewModel::setMatchingLockScreenBackground,
+                                onApplyMatchingLockScreenNow = viewModel::applyMatchingLockScreenWallpaperNow,
                                 onSwipeUpGestureChange = viewModel::setSwipeUpGesture,
                                 onSwipeDownGestureChange = viewModel::setSwipeDownGesture,
                                 onSwipeLeftGestureChange = viewModel::setSwipeLeftGesture,
@@ -528,7 +571,9 @@ fun LauncherApp(viewModel: LauncherViewModel) {
                                 onOpenOverlaySettings = viewModel::openOverlayPermissionSettings,
                                 onInAppReminderChange = viewModel::setInAppReminderActive,
                                 onFloatingProgressBarChange = viewModel::setFloatingProgressBar,
+                                onFloatingBarStyleChange = viewModel::setFloatingBarStyle,
                                 onFloatingProgressBarAllAppsChange = viewModel::setFloatingProgressBarAllApps,
+                                onCameraRingVisibilityChange = viewModel::setCameraRingVisibility,
                                 onMindfulDelayEnabledChange = viewModel::setMindfulLaunchDelayEnabled,
                                 onMindfulDelaySecondsChange = viewModel::setMindfulDelaySeconds,
                                 onReminderIntervalChange = viewModel::setReminderIntervalMinutes,
@@ -598,6 +643,7 @@ fun LauncherApp(viewModel: LauncherViewModel) {
                             LauncherSubScreen.HABIT_TRACKER -> HabitTrackerScreen(
                                 preferences = prefs,
                                 onBack = viewModel::navigateBackFromSubScreen,
+                                onHomeRingModeChange = viewModel::setHomeRingMode,
                                 onBatteryRingChange = viewModel::setShowBatteryRing,
                                 onDayRemainingRingChange = viewModel::setShowDayRemainingRing,
                                 onGoalRingChange = viewModel::setShowGoalRing,
@@ -617,12 +663,14 @@ fun LauncherApp(viewModel: LauncherViewModel) {
                                 onShowHomeWidgetsChange = viewModel::setShowHomeWidgets,
                                 onToggleBuiltInWidget = viewModel::toggleBuiltInWidget,
                                 onBuiltInWidgetSizeChange = viewModel::setBuiltInWidgetSize,
+                                onBuiltInWidgetDimensionsChange = viewModel::setBuiltInWidgetDimensions,
                                 onRequestAddAndroidWidget = startAddWidgetFlow,
                                 onRemoveHostedWidget = { widgetId ->
                                     widgetHostManager.deleteAppWidgetId(widgetId)
                                     viewModel.removeHostedWidget(widgetId)
                                 },
                                 onHostedWidgetSizeChange = viewModel::setHostedWidgetSize,
+                                onHostedWidgetDimensionsChange = viewModel::setHostedWidgetDimensions,
                                 onTogglePrimaryHabitToday = viewModel::completePrimaryHabitToday,
                                 onOpenHabits = { viewModel.openSubScreen(LauncherSubScreen.HABIT_TRACKER) },
                                 onOpenBlockNow = { viewModel.openSubScreen(LauncherSubScreen.BLOCK_NOW) },

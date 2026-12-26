@@ -1,6 +1,7 @@
 package com.minimalistic.craftlauncher.data.repository
 
 import com.minimalistic.craftlauncher.data.model.AppInfo
+import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -24,6 +25,14 @@ interface AppsRepository {
     fun openHomeSettings(): Boolean
 
     fun openWallpaperPicker(): Boolean
+
+    fun openColorCorrectionSettings(): Boolean = openAccessibilitySettings()
+
+    fun hasWriteSecureSettingsPermission(): Boolean = false
+
+    fun setSystemGrayscaleIfPermitted(enabled: Boolean): Boolean = false
+
+    fun applyMatchingLockScreenWallpaper(preferences: LauncherPreferences): Boolean = false
 
     fun openClockApp(customPackage: String? = null): Boolean
 

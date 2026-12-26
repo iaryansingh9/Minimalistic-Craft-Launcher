@@ -1,6 +1,10 @@
 package com.minimalistic.craftlauncher.service
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Rect
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -8,8 +12,10 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import com.minimalistic.craftlauncher.R
+import com.minimalistic.craftlauncher.data.local.NotificationDbHelper
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
+import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
 import com.minimalistic.craftlauncher.data.repository.DataStorePreferencesRepository
 import com.minimalistic.craftlauncher.util.LauncherUtils
@@ -24,8 +30,9 @@ import kotlinx.coroutines.launch
  * Local on-device Accessibility Service ("Precision Mode") for:
  * - Detecting blocked apps and showing the "Ouch!" digital detox intercept
  * - Enforcing Mindful Launch Delay & Persistent In-App Time Reminders (resumes across Recents/reopens)
- * - Rendering frameless thin Floating Progress Line + Reverse Countdown HUD + Daily Heavy Use warnings
- * - Detecting & backing out of YouTube Shorts / Instagram Reels / Facebook Reels / Snapchat Spotlight
+ * - Rendering selected-apps-only Floating Progress Bar (4 non-cutout styles) + reverse corner countdown
+ * - Maintaining the optional Circular Camera-Hole Ring & Hub across apps (Always / Auto-Hide / Hidden)
+ * - Detecting & backing out of full-screen YouTube Shorts / Instagram Reels without false-triggering long videos
  * - Performing optional Double-Tap to Lock Screen and Swipe-Down Notifications actions
  */
 class CraftAccessibilityService : AccessibilityService() {
@@ -38,6 +45,7 @@ class CraftAccessibilityService : AccessibilityService() {
     private var currentPrefs: LauncherPreferences = LauncherPreferences()
     private var currentForegroundPkg: String? = null
     private var currentForegroundLabel: String = ""
+    private var cachedFilteredNotifCount: Int = 0
     private var lastTickMs: Long = 0L
     private var lastReelsBlockMs: Long = 0L
     private var reminderTriggeredForSession: Boolean = false
@@ -59,6 +67,13 @@ class CraftAccessibilityService : AccessibilityService() {
         }
 
         serviceScope.launch {
+            NotificationDbHelper.getInstance(applicationContext).notifications.collectLatest { items ->
+                cachedFilteredNotifCount = items.size
+                refreshCameraOverlayIdleState(wakeOnAutoHide = false)
+            }
+        }
+
+        serviceScope.launch {
             WellbeingRuntimeState.lockScreenRequests.collectLatest {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
@@ -75,7 +90,7 @@ class CraftAccessibilityService : AccessibilityService() {
         mainHandler.postDelayed({
             resolveActiveAppPackage()?.let { pkg ->
                 handleForegroundPackageChanged(pkg)
-            }
+            } ?: refreshCameraOverlayIdleState(wakeOnAutoHide = false)
         }, 250L)
     }
 
@@ -84,13 +99,15 @@ class CraftAccessibilityService : AccessibilityService() {
         val eventPkg = event.packageName?.toString() ?: return
         val eventType = event.eventType
 
-        // Returning to launcher stops active ticking UI cleanly (WITHOUT erasing persistent elapsed progress)
+        // Returning to launcher stops active ticking UI cleanly (without erasing persisted session progress)
         if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             eventPkg == applicationContext.packageName
         ) {
             val cls = event.className?.toString().orEmpty()
             if (cls.contains("MainActivity") || rootInActiveWindow?.packageName?.toString() == applicationContext.packageName) {
                 stopSessionTracking()
+                // On launcher home screen Compose renders its own integrated interactive Camera Ring
+                overlayManager.hideCameraHoleRing()
                 return
             }
         }
@@ -124,16 +141,29 @@ class CraftAccessibilityService : AccessibilityService() {
     }
 
     private fun evaluateActiveWindowOnPreferenceUpdate() {
-        val activePkg = currentForegroundPkg ?: resolveActiveAppPackage() ?: return
-        if (activePkg == applicationContext.packageName || isTransientOverlayPackage(activePkg)) return
+        val activePkg = currentForegroundPkg ?: resolveActiveAppPackage()
+        if (activePkg == null || activePkg == applicationContext.packageName || isTransientOverlayPackage(activePkg)) {
+            if (activePkg == applicationContext.packageName) {
+                overlayManager.hideCameraHoleRing()
+            } else {
+                refreshCameraOverlayIdleState(wakeOnAutoHide = false)
+            }
+            return
+        }
 
         val label = resolveAppLabel(activePkg)
-        if (!currentPrefs.inAppReminderActive || !currentPrefs.floatingProgressBar) {
+        if (!shouldRunFloatingOrReminder(activePkg) || !currentPrefs.floatingProgressBar) {
             overlayManager.hideFloatingProgressBar()
-        } else if (shouldRunFloatingOrReminder(activePkg) && tickerRunnable == null) {
+        }
+        if (!shouldRunFloatingOrReminder(activePkg)) {
+            stopProgressTicker()
+            refreshCameraOverlayIdleState(wakeOnAutoHide = false)
+        } else if (tickerRunnable == null) {
             currentForegroundPkg = activePkg
             currentForegroundLabel = label
             startInAppReminderSession(activePkg, label)
+        } else {
+            refreshCameraOverlayIdleState(wakeOnAutoHide = false)
         }
 
         if (currentPrefs.shortVideosMasterEnabled && isShortVideoCandidatePackage(activePkg)) {
@@ -192,38 +222,46 @@ class CraftAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 3. Resume persistent In-App Time Reminder & thin Floating Progress Line HUD
+        // 3. Resume persistent In-App Time Reminder & Floating Progress Bar HUD
         if (shouldRunFloatingOrReminder(pkg)) {
             startInAppReminderSession(pkg, label)
         } else {
             overlayManager.hideFloatingProgressBar()
+            refreshCameraOverlayIdleState(wakeOnAutoHide = false)
         }
     }
 
     private fun shouldRunFloatingOrReminder(pkg: String): Boolean {
-        if (!currentPrefs.inAppReminderActive) return false
-        if (pkg in currentPrefs.mindfulMonitoredPackages) return true
-        return currentPrefs.floatingProgressBar &&
-            currentPrefs.floatingProgressBarAllApps &&
-            !isUtilitySystemPackage(pkg)
+        if (isUtilitySystemPackage(pkg)) return false
+        if (pkg in currentPrefs.mindfulMonitoredPackages) {
+            return currentPrefs.inAppReminderActive || currentPrefs.floatingProgressBar
+        }
+        return currentPrefs.inAppReminderActive &&
+            currentPrefs.floatingProgressBar &&
+            currentPrefs.floatingProgressBarAllApps
     }
 
     private fun startInAppReminderSession(pkg: String, label: String) {
-        if (!currentPrefs.inAppReminderActive) return
+        if (!shouldRunFloatingOrReminder(pkg)) {
+            overlayManager.hideFloatingProgressBar()
+            return
+        }
         WellbeingRuntimeState.ensureInitialized(applicationContext)
         lastTickMs = System.currentTimeMillis()
         reminderTriggeredForSession = false
         stopProgressTicker()
 
+        var firstTick = true
         val ticker = object : Runnable {
             override fun run() {
-                if (!currentPrefs.inAppReminderActive) {
+                if (!shouldRunFloatingOrReminder(pkg)) {
                     overlayManager.hideFloatingProgressBar()
                     return
                 }
                 val activeWindowPkg = resolveActiveAppPackage()
                 if (activeWindowPkg == applicationContext.packageName) {
                     stopSessionTracking()
+                    overlayManager.hideCameraHoleRing()
                     return
                 }
                 if (currentForegroundPkg != pkg) {
@@ -232,23 +270,43 @@ class CraftAccessibilityService : AccessibilityService() {
                 }
 
                 val now = System.currentTimeMillis()
-                val delta = (now - lastTickMs).coerceIn(0L, 2_500L)
+                val delta = if (firstTick) 0L else (now - lastTickMs).coerceIn(0L, 2_500L)
                 lastTickMs = now
 
                 val limitMs = currentPrefs.reminderIntervalMinutes.coerceAtLeast(1) * 60_000L
                 val totalElapsed = WellbeingRuntimeState.addSessionElapsedMs(pkg, delta)
+                val accentColor = resolveThemeAccentArgb(currentPrefs)
+                val pureBlack = isPureBlackTheme(currentPrefs)
 
                 if (currentPrefs.floatingProgressBar) {
                     overlayManager.updateFloatingProgressBar(
                         elapsedMs = totalElapsed,
                         limitMs = limitMs,
+                        style = currentPrefs.floatingBarStyle,
+                        accentArgb = accentColor,
+                        isPureBlack = pureBlack,
                     )
                 } else {
                     overlayManager.hideFloatingProgressBar()
                 }
 
+                val remainingMs = (limitMs - totalElapsed).coerceAtLeast(0L)
+                overlayManager.updateCameraHoleRing(
+                    visibility = currentPrefs.cameraRingVisibility,
+                    accentArgb = accentColor,
+                    isPureBlack = pureBlack,
+                    activeLabel = label,
+                    remainingText = LauncherUtils.formatElapsedMmSs(remainingMs),
+                    progressFraction = (totalElapsed.toFloat() / limitMs.coerceAtLeast(1L)).coerceIn(0f, 1f),
+                    batteryPercent = readBatteryPercent(),
+                    filteredNotificationsCount = cachedFilteredNotifCount,
+                    wakeOnAutoHide = firstTick,
+                )
+                firstTick = false
+
                 // Heavy daily use alert across cumulative foreground usage today
-                if (WellbeingRuntimeState.shouldTriggerHeavyUseWarning(
+                if (currentPrefs.inAppReminderActive &&
+                    WellbeingRuntimeState.shouldTriggerHeavyUseWarning(
                         pkg,
                         currentPrefs.dailyHeavyUseWarningMinutes,
                     )
@@ -266,11 +324,13 @@ class CraftAccessibilityService : AccessibilityService() {
                 }
 
                 if (totalElapsed >= limitMs && !reminderTriggeredForSession) {
-                    if (pkg in currentPrefs.mindfulMonitoredPackages || !currentPrefs.floatingProgressBarAllApps) {
+                    if (currentPrefs.inAppReminderActive &&
+                        (pkg in currentPrefs.mindfulMonitoredPackages || !currentPrefs.floatingProgressBarAllApps)
+                    ) {
                         reminderTriggeredForSession = true
                         triggerTimeOverAction(pkg, label)
                     } else {
-                        // Reset cleanly for next cycle on non-monitored apps using All-Apps HUD
+                        // Reset cleanly for next cycle on All-Apps HUD or non-interrupt bar mode
                         WellbeingRuntimeState.resetSessionElapsedMs(pkg)
                         mainHandler.postDelayed(this, 1_000L)
                     }
@@ -346,59 +406,73 @@ class CraftAccessibilityService : AccessibilityService() {
         eventClassName: String,
         allowDelayedRecheck: Boolean,
     ) {
-        val shouldCheck = when {
-            isYouTubePackage(pkg) -> currentPrefs.blockYoutubeShorts
-            isInstagramPackage(pkg) -> currentPrefs.blockInstagramReels
-            isFacebookPackage(pkg) -> currentPrefs.blockFacebookReels
-            isSnapchatPackage(pkg) -> currentPrefs.blockSnapchatSpotlight
-            else -> false
+        val platform = resolveShortVideoPlatform(pkg) ?: return
+        val shouldCheck = when (platform) {
+            ShortVideoPlatform.YOUTUBE -> currentPrefs.blockYoutubeShorts
+            ShortVideoPlatform.INSTAGRAM -> currentPrefs.blockInstagramReels
+            ShortVideoPlatform.FACEBOOK -> currentPrefs.blockFacebookReels
+            ShortVideoPlatform.SNAPCHAT -> currentPrefs.blockSnapchatSpotlight
         }
         if (!shouldCheck) return
 
         val now = System.currentTimeMillis()
-        if (now - lastReelsBlockMs < 900L) return
+        if (now - lastReelsBlockMs < SHORT_BLOCK_COOLDOWN_MS) return
 
         val roots = collectCandidateRoots(pkg)
-        val detected = when {
-            isYouTubePackage(pkg) -> detectYoutubeShorts(pkg, eventClassName, roots)
-            isInstagramPackage(pkg) -> detectInstagramReels(pkg, eventClassName, roots)
-            isFacebookPackage(pkg) -> detectFacebookReels(pkg, eventClassName, roots)
-            isSnapchatPackage(pkg) -> detectSnapchatSpotlight(pkg, eventClassName, roots)
-            else -> false
-        }
+        if (roots.isEmpty()) return
+        val dm = resources.displayMetrics
+        val snapshots = ShortVideoDetector.collectSnapshots(roots)
+        val detected = ShortVideoDetector.isShortVideoActive(
+            platform = platform,
+            eventClassName = eventClassName,
+            nodes = snapshots,
+            screenW = dm.widthPixels,
+            screenH = dm.heightPixels,
+        )
 
         if (detected) {
-            performShortVideoBlock(pkg, showBanner = true)
+            performShortVideoBlock(pkg, roots, showBanner = true)
             if (allowDelayedRecheck) {
-                scheduleFollowUpShortVideoExit(pkg)
+                scheduleFollowUpShortVideoExit(pkg, platform)
             }
         } else if (allowDelayedRecheck) {
             delayedReelsCheckRunnable?.let { mainHandler.removeCallbacks(it) }
             val recheck = Runnable {
                 if (!currentPrefs.shortVideosMasterEnabled) return@Runnable
+                val activePkg = resolveActiveAppPackage() ?: return@Runnable
+                if (activePkg != pkg) return@Runnable
                 val activeRoots = collectCandidateRoots(pkg)
-                val stillDetected = when {
-                    isYouTubePackage(pkg) -> detectYoutubeShorts(pkg, "", activeRoots)
-                    isInstagramPackage(pkg) -> detectInstagramReels(pkg, "", activeRoots)
-                    isFacebookPackage(pkg) -> detectFacebookReels(pkg, "", activeRoots)
-                    isSnapchatPackage(pkg) -> detectSnapchatSpotlight(pkg, "", activeRoots)
-                    else -> false
-                }
+                if (activeRoots.isEmpty()) return@Runnable
+                val recheckSnapshots = ShortVideoDetector.collectSnapshots(activeRoots)
+                val stillDetected = ShortVideoDetector.isShortVideoActive(
+                    platform = platform,
+                    eventClassName = "",
+                    nodes = recheckSnapshots,
+                    screenW = dm.widthPixels,
+                    screenH = dm.heightPixels,
+                )
                 if (stillDetected) {
-                    performShortVideoBlock(pkg, showBanner = true)
+                    performShortVideoBlock(pkg, activeRoots, showBanner = true)
                 }
             }
             delayedReelsCheckRunnable = recheck
-            mainHandler.postDelayed(recheck, 280L)
+            mainHandler.postDelayed(recheck, 360L)
         }
     }
 
-    private fun performShortVideoBlock(pkg: String, showBanner: Boolean) {
+    private fun performShortVideoBlock(
+        pkg: String,
+        roots: List<AccessibilityNodeInfo>,
+        showBanner: Boolean,
+    ) {
         val now = System.currentTimeMillis()
-        if (now - lastReelsBlockMs < 900L) return
+        if (now - lastReelsBlockMs < SHORT_BLOCK_COOLDOWN_MS) return
         lastReelsBlockMs = now
 
-        performGlobalAction(GLOBAL_ACTION_BACK)
+        val switchedViaTab = trySwitchToBottomHomeTab(roots)
+        if (!switchedViaTab) {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+        }
         if (showBanner) {
             val toastText = getString(R.string.short_videos_blocked_toast)
             if (overlayManager.canShowOverlay()) {
@@ -411,23 +485,74 @@ class CraftAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun scheduleFollowUpShortVideoExit(pkg: String) {
+    private fun scheduleFollowUpShortVideoExit(
+        pkg: String,
+        platform: ShortVideoPlatform,
+    ) {
         mainHandler.postDelayed({
             if (!currentPrefs.shortVideosMasterEnabled) return@postDelayed
             val activePkg = resolveActiveAppPackage() ?: return@postDelayed
             if (activePkg != pkg) return@postDelayed
             val activeRoots = collectCandidateRoots(pkg)
-            val stillInShorts = when {
-                isYouTubePackage(pkg) -> detectYoutubeShorts(pkg, "", activeRoots)
-                isInstagramPackage(pkg) -> detectInstagramReels(pkg, "", activeRoots)
-                isFacebookPackage(pkg) -> detectFacebookReels(pkg, "", activeRoots)
-                isSnapchatPackage(pkg) -> detectSnapchatSpotlight(pkg, "", activeRoots)
-                else -> false
-            }
+            if (activeRoots.isEmpty()) return@postDelayed
+            val dm = resources.displayMetrics
+            val snapshots = ShortVideoDetector.collectSnapshots(activeRoots)
+            val stillInShorts = ShortVideoDetector.isShortVideoActive(
+                platform = platform,
+                eventClassName = "",
+                nodes = snapshots,
+                screenW = dm.widthPixels,
+                screenH = dm.heightPixels,
+            )
             if (stillInShorts) {
-                performGlobalAction(GLOBAL_ACTION_BACK)
+                if (!trySwitchToBottomHomeTab(activeRoots)) {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                }
             }
-        }, 420L)
+        }, 560L)
+    }
+
+    /**
+     * When user tapped the Shorts/Reels bottom tab inside an already-open app, clicking the
+     * "Home" tab leaves Shorts safely without accidentally closing the entire app via BACK.
+     */
+    private fun trySwitchToBottomHomeTab(roots: List<AccessibilityNodeInfo>): Boolean {
+        val screenH = resources.displayMetrics.heightPixels
+        if (screenH <= 0) return false
+        val rect = Rect()
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        for (root in roots) {
+            queue.clear()
+            queue.add(root)
+            var visited = 0
+            while (queue.isNotEmpty() && visited < 400) {
+                val node = queue.removeFirst()
+                visited++
+                runCatching { node.getBoundsInScreen(rect) }.onFailure { rect.setEmpty() }
+                if (node.isVisibleToUser &&
+                    rect.top >= (screenH * 0.74f) &&
+                    rect.height() in 1..(screenH * 0.24f).toInt()
+                ) {
+                    val id = node.viewIdResourceName.orEmpty().lowercase()
+                    val desc = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+                    val text = node.text?.toString()?.trim()?.lowercase().orEmpty()
+                    val isHomeTab = id.contains("pivot_home") ||
+                        id.contains("feed_tab") ||
+                        desc == "home" ||
+                        desc.startsWith("home,") ||
+                        text == "home"
+                    if (isHomeTab && node.isClickable && !node.isSelected) {
+                        if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                            return true
+                        }
+                    }
+                }
+                for (i in 0 until node.childCount) {
+                    node.getChild(i)?.let { queue.addLast(it) }
+                }
+            }
+        }
+        return false
     }
 
     private fun collectCandidateRoots(pkg: String): List<AccessibilityNodeInfo> {
@@ -448,252 +573,55 @@ class CraftAccessibilityService : AccessibilityService() {
         return list
     }
 
-    private fun detectYoutubeShorts(
-        pkg: String,
-        eventClassName: String,
-        roots: List<AccessibilityNodeInfo>,
-    ): Boolean {
-        val lowerClass = eventClassName.lowercase()
-        if (lowerClass.contains("reelwatch") || lowerClass.contains("reel_watch") || lowerClass.contains("shortsactivity")) {
-            return true
+    private fun refreshCameraOverlayIdleState(wakeOnAutoHide: Boolean) {
+        val activePkg = currentForegroundPkg ?: resolveActiveAppPackage()
+        if (activePkg == applicationContext.packageName) {
+            overlayManager.hideCameraHoleRing()
+            return
         }
-
-        val youtubeViewIds = listOf(
-            "$pkg:id/reel_recycler",
-            "$pkg:id/reel_watch_fragment_root",
-            "$pkg:id/reel_player_page_container",
-            "$pkg:id/reel_player_overlay",
-            "$pkg:id/reel_progress_bar",
-            "$pkg:id/reel_time_bar",
-            "$pkg:id/shorts_player_view_pager",
-            "$pkg:id/reel_dyn_like",
-            "$pkg:id/reel_dyn_dislike",
-            "$pkg:id/reel_dyn_comment",
-            "$pkg:id/reel_dyn_share",
-            "$pkg:id/reel_dyn_remix",
-            "$pkg:id/reel_vod_player",
+        overlayManager.updateCameraHoleRing(
+            visibility = currentPrefs.cameraRingVisibility,
+            accentArgb = resolveThemeAccentArgb(currentPrefs),
+            isPureBlack = isPureBlackTheme(currentPrefs),
+            activeLabel = null,
+            remainingText = null,
+            progressFraction = 0f,
+            batteryPercent = readBatteryPercent(),
+            filteredNotificationsCount = cachedFilteredNotifCount,
+            wakeOnAutoHide = wakeOnAutoHide,
         )
-        for (root in roots) {
-            if (hasAnyViewId(root, youtubeViewIds)) return true
-        }
-
-        for (root in roots) {
-            var remixDetected = false
-            var shortsPlayerLabelDetected = false
-            val matched = hasMatchingNode(root, maxNodes = 600) { node ->
-                val id = node.viewIdResourceName.orEmpty().lowercase()
-                val desc = node.contentDescription?.toString().orEmpty().lowercase()
-                val text = node.text?.toString().orEmpty().lowercase()
-
-                if (id.contains("reel_recycler") ||
-                    id.contains("reel_player") ||
-                    id.contains("reel_watch_fragment") ||
-                    id.contains("shorts_player") ||
-                    id.contains("reel_dyn_remix") ||
-                    id.contains("reel_progress_bar")
-                ) {
-                    return@hasMatchingNode true
-                }
-
-                if (isSelectedTabMatching(node, setOf("shorts", "youtube shorts")) ||
-                    (isNodeSelectedOrChecked(node) && id.contains("pivot_shorts"))
-                ) {
-                    return@hasMatchingNode true
-                }
-
-                if (desc.contains("remix this short") ||
-                    desc.contains("remix this video") ||
-                    text == "remix" ||
-                    desc == "remix"
-                ) {
-                    remixDetected = true
-                }
-                if (desc.contains("shorts player") ||
-                    desc.contains("swipe up for next") ||
-                    desc.contains("play short") ||
-                    desc.contains("pause short")
-                ) {
-                    shortsPlayerLabelDetected = true
-                }
-
-                remixDetected || shortsPlayerLabelDetected
-            }
-            if (matched) return true
-        }
-        return false
     }
 
-    private fun detectInstagramReels(
-        pkg: String,
-        eventClassName: String,
-        roots: List<AccessibilityNodeInfo>,
-    ): Boolean {
-        val lowerClass = eventClassName.lowercase()
-        if (lowerClass.contains("clipsviewer") || lowerClass.contains("reelsfragment")) {
-            return true
+    private fun resolveThemeAccentArgb(prefs: LauncherPreferences): Int {
+        if (prefs.monochromeMode) return Color.WHITE
+        return when (prefs.themeMode) {
+            ThemeMode.AURORA_DARK -> Color.parseColor("#A9E6C4")
+            ThemeMode.AURORA_LIGHT, ThemeMode.LIGHT -> Color.parseColor("#18795B")
+            ThemeMode.GREEN_TINT -> Color.parseColor("#9CE5B4")
+            ThemeMode.CUSTOM -> prefs.customAccentColorArgb.toInt()
+            ThemeMode.OLED_BLACK, ThemeMode.GRAY_SLATE, ThemeMode.DARK -> Color.WHITE
+            ThemeMode.SYSTEM -> Color.parseColor("#A9E6C4")
         }
-
-        val igViewIds = listOf(
-            "$pkg:id/clips_viewer_view_pager",
-            "$pkg:id/clips_video_container",
-            "$pkg:id/clips_swipe_refresh_container",
-            "$pkg:id/clips_ufi_component",
-            "$pkg:id/root_clips_layout",
-            "$pkg:id/clips_author_username",
-            "$pkg:id/clips_media_component",
-            "$pkg:id/clips_caption_component",
-            "$pkg:id/clips_playback_progress_bar",
-        )
-        for (root in roots) {
-            if (hasAnyViewId(root, igViewIds)) return true
-        }
-
-        for (root in roots) {
-            var hasOriginalAudio = false
-            var hasReelsControls = false
-            val matched = hasMatchingNode(root, maxNodes = 600) { node ->
-                val id = node.viewIdResourceName.orEmpty().lowercase()
-                val desc = node.contentDescription?.toString().orEmpty().lowercase()
-                val text = node.text?.toString().orEmpty().lowercase()
-
-                if (id.contains("clips_viewer") ||
-                    id.contains("clips_video_container") ||
-                    id.contains("clips_swipe_refresh") ||
-                    id.contains("clips_ufi") ||
-                    id.contains("root_clips_layout")
-                ) {
-                    return@hasMatchingNode true
-                }
-
-                if (isSelectedTabMatching(node, setOf("reels", "reels tab")) ||
-                    (isNodeSelectedOrChecked(node) && id.contains("clips_tab"))
-                ) {
-                    return@hasMatchingNode true
-                }
-
-                if (desc.contains("reels viewer") ||
-                    desc.contains("reel by ") ||
-                    text == "reels camera" ||
-                    desc.contains("use audio")
-                ) {
-                    return@hasMatchingNode true
-                }
-
-                if (desc.contains("original audio") || text.contains("original audio")) {
-                    hasOriginalAudio = true
-                }
-                if (desc.contains("remix") || desc.contains("double tap to play or pause")) {
-                    hasReelsControls = true
-                }
-
-                hasOriginalAudio && hasReelsControls
-            }
-            if (matched) return true
-        }
-        return false
     }
 
-    private fun detectFacebookReels(
-        pkg: String,
-        eventClassName: String,
-        roots: List<AccessibilityNodeInfo>,
-    ): Boolean {
-        if (eventClassName.lowercase().contains("reels")) return true
-        val fbViewIds = listOf(
-            "$pkg:id/fb_shorts_viewer",
-            "$pkg:id/reels_viewer",
-        )
-        for (root in roots) {
-            if (hasAnyViewId(root, fbViewIds)) return true
-            val matched = hasMatchingNode(root, maxNodes = 550) { node ->
-                val id = node.viewIdResourceName.orEmpty().lowercase()
-                val desc = node.contentDescription?.toString().orEmpty().lowercase()
-                id.contains("fb_shorts") ||
-                    id.contains("reels_viewer") ||
-                    isSelectedTabMatching(node, setOf("reels", "reels tab")) ||
-                    desc.contains("reels player")
-            }
-            if (matched) return true
-        }
-        return false
+    private fun isPureBlackTheme(prefs: LauncherPreferences): Boolean {
+        return prefs.monochromeMode ||
+            prefs.themeMode == ThemeMode.OLED_BLACK ||
+            prefs.themeMode == ThemeMode.GRAY_SLATE ||
+            prefs.themeMode == ThemeMode.DARK
     }
 
-    private fun detectSnapchatSpotlight(
-        pkg: String,
-        eventClassName: String,
-        roots: List<AccessibilityNodeInfo>,
-    ): Boolean {
-        if (eventClassName.lowercase().contains("spotlight")) return true
-        val snapIds = listOf(
-            "$pkg:id/spotlight_feed",
-            "$pkg:id/spotlight_page",
-        )
-        for (root in roots) {
-            if (hasAnyViewId(root, snapIds)) return true
-            val matched = hasMatchingNode(root, maxNodes = 550) { node ->
-                val id = node.viewIdResourceName.orEmpty().lowercase()
-                id.contains("spotlight") ||
-                    isSelectedTabMatching(node, setOf("spotlight", "spotlight tab"))
-            }
-            if (matched) return true
-        }
-        return false
+    private fun readBatteryPercent(): Int {
+        val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager ?: return 100
+        return bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
     }
 
-    private fun hasAnyViewId(root: AccessibilityNodeInfo, fullIds: List<String>): Boolean {
-        for (fullId in fullIds) {
-            val found = runCatching { root.findAccessibilityNodeInfosByViewId(fullId) }.getOrNull()
-            if (!found.isNullOrEmpty()) return true
-        }
-        return false
-    }
-
-    @Suppress("DEPRECATION")
-    private fun isNodeSelectedOrChecked(node: AccessibilityNodeInfo): Boolean {
-        val checkedState = if (Build.VERSION.SDK_INT >= 36) {
-            node.checked != 0
-        } else {
-            node.isChecked
-        }
-        return node.isSelected || checkedState
-    }
-
-    private fun isSelectedTabMatching(node: AccessibilityNodeInfo, expectedLabels: Set<String>): Boolean {
-        val desc = node.contentDescription?.toString().orEmpty().trim().lowercase()
-        val text = node.text?.toString().orEmpty().trim().lowercase()
-        val labelMatch = desc in expectedLabels || text in expectedLabels ||
-            expectedLabels.any { desc.startsWith("$it,") || desc.startsWith("$it ") }
-
-        if (labelMatch && isNodeSelectedOrChecked(node)) return true
-
-        if (isNodeSelectedOrChecked(node)) {
-            for (i in 0 until node.childCount) {
-                val child = node.getChild(i) ?: continue
-                val cDesc = child.contentDescription?.toString().orEmpty().trim().lowercase()
-                val cText = child.text?.toString().orEmpty().trim().lowercase()
-                if (cDesc in expectedLabels || cText in expectedLabels) return true
-            }
-        }
-        return false
-    }
-
-    private fun hasMatchingNode(
-        root: AccessibilityNodeInfo,
-        maxNodes: Int,
-        predicate: (AccessibilityNodeInfo) -> Boolean,
-    ): Boolean {
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.add(root)
-        var visited = 0
-        while (queue.isNotEmpty() && visited < maxNodes) {
-            val node = queue.removeFirst()
-            visited++
-            if (predicate(node)) return true
-            for (i in 0 until node.childCount) {
-                node.getChild(i)?.let { queue.addLast(it) }
-            }
-        }
-        return false
+    private fun resolveShortVideoPlatform(pkg: String): ShortVideoPlatform? = when {
+        isYouTubePackage(pkg) -> ShortVideoPlatform.YOUTUBE
+        isInstagramPackage(pkg) -> ShortVideoPlatform.INSTAGRAM
+        isFacebookPackage(pkg) -> ShortVideoPlatform.FACEBOOK
+        isSnapchatPackage(pkg) -> ShortVideoPlatform.SNAPCHAT
+        else -> null
     }
 
     private fun resolveActiveAppPackage(): String? {
@@ -750,7 +678,7 @@ class CraftAccessibilityService : AccessibilityService() {
     }
 
     private fun isShortVideoCandidatePackage(pkg: String): Boolean =
-        isYouTubePackage(pkg) || isInstagramPackage(pkg) || isFacebookPackage(pkg) || isSnapchatPackage(pkg)
+        resolveShortVideoPlatform(pkg) != null
 
     private fun isYouTubePackage(pkg: String): Boolean =
         pkg == PKG_YOUTUBE || pkg == "app.revanced.android.youtube"
@@ -766,6 +694,7 @@ class CraftAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         stopSessionTracking()
+        overlayManager.hideCameraHoleRing()
     }
 
     override fun onDestroy() {
@@ -773,10 +702,12 @@ class CraftAccessibilityService : AccessibilityService() {
         WellbeingRuntimeState.setAccessibilityRunning(false)
         delayedReelsCheckRunnable?.let { mainHandler.removeCallbacks(it) }
         stopSessionTracking()
+        overlayManager.hideCameraHoleRing()
         serviceScope.cancel()
     }
 
     private companion object {
+        const val SHORT_BLOCK_COOLDOWN_MS = 1_400L
         const val PKG_YOUTUBE = "com.google.android.youtube"
         const val PKG_INSTAGRAM = "com.instagram.android"
         const val PKG_FACEBOOK = "com.facebook.katana"

@@ -1,7 +1,9 @@
 package com.minimalistic.craftlauncher.data.model
 
 enum class ThemeMode(val label: String) {
-    OLED_BLACK("Pure OLED Black"),
+    AURORA_DARK("Aurora Dark"),
+    AURORA_LIGHT("Aurora Light"),
+    OLED_BLACK("Pure Native Black"),
     GRAY_SLATE("Minimal Gray"),
     GREEN_TINT("Soft Forest Green"),
     DARK("Obsidian Slate"),
@@ -32,9 +34,12 @@ enum class FontSizeScale(val multiplier: Float, val label: String) {
 }
 
 enum class FontFamilyOption(val label: String) {
-    SANS_SERIF("Sans Serif"),
-    MONOSPACE("Monospace"),
-    SERIF("Serif"),
+    NOTHING_DOT("Nothing Dot (5×7)"),
+    SANS_SERIF("Minimal Sans"),
+    CONDENSED("Sleek Condensed"),
+    MONOSPACE("Technical Mono"),
+    SERIF("Editorial Serif"),
+    ULTRA_LIGHT("Airy Light"),
 }
 
 /**
@@ -45,23 +50,31 @@ data class LauncherPreferences(
     val pinnedPackages: List<String> = emptyList(),
     val hiddenPackages: Set<String> = emptySet(),
     val gridColumns: Int = DEFAULT_GRID_COLUMNS,
-    val themeMode: ThemeMode = ThemeMode.OLED_BLACK,
+    val drawerLayoutMode: DrawerLayoutMode = DrawerLayoutMode.CLASSIC_TEXT_LIST,
+    val drawerIconSizeDp: Int = 34,
+    val showDrawerRecentApps: Boolean = true,
+    val showDrawerFavoriteApps: Boolean = true,
+    val themeMode: ThemeMode = ThemeMode.AURORA_DARK,
+    val wallpaperPreset: WallpaperPreset = WallpaperPreset.AURORA_DARK,
+    val liveWallpaperEnabled: Boolean = true,
+    val glassBlurIntensity: Float = 0.65f,
     val customBgColorArgb: Long = 0xFF0A0D10L,
-    val customAccentColorArgb: Long = 0xFFFFFFFFL,
+    val customAccentColorArgb: Long = 0xFFA9E6C4L,
     val customWallpaperPath: String? = null,
     val glassEffectEnabled: Boolean = true,
     val monochromeMode: Boolean = false,
     val showDrawerAppIcons: Boolean = false,
     val fontSizeScale: FontSizeScale = FontSizeScale.MEDIUM,
-    val fontFamily: FontFamilyOption = FontFamilyOption.SANS_SERIF,
+    val fontFamily: FontFamilyOption = FontFamilyOption.NOTHING_DOT,
     val clockFormat: ClockFormat = ClockFormat.SYSTEM,
     val clockStyle: ClockStyle = ClockStyle.MINIMAL_RING,
+    val clockRingShape: ClockRingShape = ClockRingShape.CIRCLE,
     val homeRingMode: HomeRingMode = HomeRingMode.BATTERY,
     val showBatteryRing: Boolean = true,
     val showDayRemainingRing: Boolean = false,
     val showGoalRing: Boolean = false,
     val showHomeGoalDots: Boolean = false,
-    val chargingAnimationStyle: ChargingAnimationStyle = ChargingAnimationStyle.SNAKE_EATER,
+    val chargingAnimationStyle: ChargingAnimationStyle = ChargingAnimationStyle.BREATHING_GLOW,
     val dateFormat: DateFormatStyle = DateFormatStyle.FULL_ORDINAL,
     val showDockLabels: Boolean = true,
     val autoFocusSearch: Boolean = false,
@@ -77,10 +90,12 @@ data class LauncherPreferences(
     val swipeLeftGesture: GestureAction = GestureAction.none(),
     val swipeRightGesture: GestureAction = GestureAction.none(),
     val doubleTapToLock: Boolean = true,
-    // Mindful Launch Delay & In-App Time Reminder
+    // Camera-Hole Dynamic Ring & Mindful Launch Delay / In-App Time Reminder
+    val cameraRingVisibility: CameraRingVisibility = CameraRingVisibility.AUTO_HIDE,
     val inAppReminderActive: Boolean = true,
     val floatingProgressBar: Boolean = true,
-    val floatingProgressBarAllApps: Boolean = true,
+    val floatingBarStyle: FloatingBarStyle = FloatingBarStyle.SLIM_EDGE_LINE,
+    val floatingProgressBarAllApps: Boolean = false,
     val mindfulLaunchDelayEnabled: Boolean = true,
     val mindfulDelaySeconds: Int = 7,
     val reminderIntervalMinutes: Int = 5,
@@ -101,11 +116,13 @@ data class LauncherPreferences(
     val notificationFilterEnabled: Boolean = false,
     val notificationOngoingSummary: Boolean = true,
     val filteredNotificationPackages: Set<String> = emptySet(),
-    // Goal Tracker & Home Widgets
+    // Goal Tracker & Resizable Home Widgets
     val habits: List<HabitEntry> = defaultHabits(),
     val showHomeWidgets: Boolean = true,
     val enabledBuiltInWidgets: Set<BuiltInWidgetType> = emptySet(),
     val builtInWidgetSizes: Map<BuiltInWidgetType, WidgetSize> = emptyMap(),
+    val builtInWidgetWidths: Map<BuiltInWidgetType, Float> = emptyMap(),
+    val builtInWidgetHeights: Map<BuiltInWidgetType, Int> = emptyMap(),
     val hostedWidgets: List<HostedWidgetRecord> = emptyList(),
 ) {
     companion object {

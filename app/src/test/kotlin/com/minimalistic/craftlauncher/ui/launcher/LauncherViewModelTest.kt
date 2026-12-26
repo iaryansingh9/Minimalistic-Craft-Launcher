@@ -4,10 +4,14 @@ import com.minimalistic.craftlauncher.data.model.AppInfo
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
 import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
+import com.minimalistic.craftlauncher.data.model.CameraRingVisibility
 import com.minimalistic.craftlauncher.data.model.ChargingAnimationStyle
 import com.minimalistic.craftlauncher.data.model.ClockFormat
+import com.minimalistic.craftlauncher.data.model.ClockRingShape
 import com.minimalistic.craftlauncher.data.model.ClockStyle
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
+import com.minimalistic.craftlauncher.data.model.DrawerLayoutMode
+import com.minimalistic.craftlauncher.data.model.FloatingBarStyle
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
 import com.minimalistic.craftlauncher.data.model.GestureAction
@@ -17,6 +21,7 @@ import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
+import com.minimalistic.craftlauncher.data.model.WallpaperPreset
 import com.minimalistic.craftlauncher.data.model.WidgetSize
 import com.minimalistic.craftlauncher.data.repository.AppsRepository
 import com.minimalistic.craftlauncher.data.repository.PreferencesRepository
@@ -234,7 +239,7 @@ class LauncherViewModelTest {
         viewModel.setShowDayRemainingRing(true)
         viewModel.setShowGoalRing(true)
         viewModel.setShowHomeGoalDots(true)
-        viewModel.setChargingAnimationStyle(ChargingAnimationStyle.SNAKE_EATER)
+        viewModel.setChargingAnimationStyle(ChargingAnimationStyle.CLEAN_ORBIT)
 
         // Custom color theme + wallpaper + glass effect + heavy use warning threshold
         viewModel.setCustomThemeColors(0xFF0D1B14L, 0xFFB8E2C8L)
@@ -260,7 +265,7 @@ class LauncherViewModelTest {
         assertTrue(prefs.showDayRemainingRing)
         assertTrue(prefs.showGoalRing)
         assertTrue(prefs.showHomeGoalDots)
-        assertEquals(ChargingAnimationStyle.SNAKE_EATER, prefs.chargingAnimationStyle)
+        assertEquals(ChargingAnimationStyle.CLEAN_ORBIT, prefs.chargingAnimationStyle)
         assertEquals(ThemeMode.CUSTOM, prefs.themeMode)
         assertEquals(0xFF0D1B14L, prefs.customBgColorArgb)
         assertEquals(0xFFB8E2C8L, prefs.customAccentColorArgb)
@@ -269,6 +274,60 @@ class LauncherViewModelTest {
         assertEquals(60, prefs.dailyHeavyUseWarningMinutes)
         assertEquals(WidgetSize.LARGE, prefs.builtInWidgetSizes[BuiltInWidgetType.SCREEN_TIME_PULSE])
         assertEquals(WidgetSize.COMPACT, prefs.hostedWidgets.first { it.appWidgetId == 77 }.size)
+    }
+
+    @Test
+    fun v23Features_defaultsAndCustomControlsWorkCleanly() = runTest {
+        val appsRepo = FakeAppsRepository(initialApps = listOf(app("Instagram", "com.instagram.android")))
+        val prefsRepo = FakePreferencesRepository(LauncherPreferences(onboardingCompleted = true))
+        val viewModel = LauncherViewModel(appsRepo, prefsRepo)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        // Verify v2.3.0 safe & signature defaults
+        val defaults = viewModel.uiState.value.preferences
+        assertEquals(FontFamilyOption.NOTHING_DOT, defaults.fontFamily)
+        assertEquals(ThemeMode.AURORA_DARK, defaults.themeMode)
+        assertEquals(WallpaperPreset.AURORA_DARK, defaults.wallpaperPreset)
+        assertFalse(defaults.floatingProgressBarAllApps)
+        assertEquals(CameraRingVisibility.AUTO_HIDE, defaults.cameraRingVisibility)
+        assertEquals(ClockRingShape.CIRCLE, defaults.clockRingShape)
+        assertEquals(DrawerLayoutMode.CLASSIC_TEXT_LIST, defaults.drawerLayoutMode)
+        assertEquals(FloatingBarStyle.SLIM_EDGE_LINE, defaults.floatingBarStyle)
+
+        // Exercise v2.3.0 customizations
+        viewModel.setWallpaperPreset(WallpaperPreset.AURORA_LIGHT)
+        viewModel.setThemeMode(ThemeMode.AURORA_LIGHT)
+        viewModel.setLiveWallpaperEnabled(false)
+        viewModel.setGlassBlurIntensity(0.82f)
+        viewModel.setClockRingShape(ClockRingShape.HORIZONTAL_CAPSULE)
+        viewModel.setHomeRingMode(HomeRingMode.DAY_NIGHT_CYCLE)
+        viewModel.setCameraRingVisibility(CameraRingVisibility.ALWAYS)
+        viewModel.setFloatingBarStyle(FloatingBarStyle.HORIZON_FADE)
+        viewModel.setDrawerLayoutMode(DrawerLayoutMode.GRID_COLUMNS)
+        viewModel.setGridColumns(4)
+        viewModel.setDrawerIconSizeDp(42)
+        viewModel.setShowDrawerRecentApps(false)
+        viewModel.setShowDrawerFavoriteApps(true)
+        viewModel.setBuiltInWidgetDimensions(BuiltInWidgetType.HABIT_COUNTDOWN, 0.78f, 224)
+
+        val updated = viewModel.uiState.value.preferences
+        assertEquals(WallpaperPreset.AURORA_LIGHT, updated.wallpaperPreset)
+        assertEquals(ThemeMode.AURORA_LIGHT, updated.themeMode)
+        assertFalse(updated.liveWallpaperEnabled)
+        assertEquals(0.82f, updated.glassBlurIntensity)
+        assertEquals(ClockRingShape.HORIZONTAL_CAPSULE, updated.clockRingShape)
+        assertEquals(HomeRingMode.DAY_NIGHT_CYCLE, updated.homeRingMode)
+        assertEquals(CameraRingVisibility.ALWAYS, updated.cameraRingVisibility)
+        assertEquals(FloatingBarStyle.HORIZON_FADE, updated.floatingBarStyle)
+        assertEquals(DrawerLayoutMode.GRID_COLUMNS, updated.drawerLayoutMode)
+        assertEquals(4, updated.gridColumns)
+        assertEquals(42, updated.drawerIconSizeDp)
+        assertFalse(updated.showDrawerRecentApps)
+        assertTrue(updated.showDrawerFavoriteApps)
+        assertEquals(0.78f, updated.builtInWidgetWidths[BuiltInWidgetType.HABIT_COUNTDOWN])
+        assertEquals(224, updated.builtInWidgetHeights[BuiltInWidgetType.HABIT_COUNTDOWN])
     }
 
     @Test
@@ -716,6 +775,14 @@ private class FakePreferencesRepository(
         state.value = state.value.copy(builtInWidgetSizes = updated)
     }
 
+    override suspend fun setBuiltInWidgetDimensions(type: BuiltInWidgetType, widthPercent: Float, heightDp: Int) {
+        val updatedW = state.value.builtInWidgetWidths.toMutableMap()
+        val updatedH = state.value.builtInWidgetHeights.toMutableMap()
+        updatedW[type] = widthPercent
+        updatedH[type] = heightDp
+        state.value = state.value.copy(builtInWidgetWidths = updatedW, builtInWidgetHeights = updatedH)
+    }
+
     override suspend fun addHostedWidget(widget: HostedWidgetRecord) {
         state.value = state.value.copy(hostedWidgets = state.value.hostedWidgets + widget)
     }
@@ -728,10 +795,58 @@ private class FakePreferencesRepository(
         )
     }
 
+    override suspend fun setHostedWidgetDimensions(appWidgetId: Int, widthPercent: Float, heightDp: Int) {
+        state.value = state.value.copy(
+            hostedWidgets = state.value.hostedWidgets.map {
+                if (it.appWidgetId == appWidgetId) it.copy(widthPercent = widthPercent, customHeightDp = heightDp) else it
+            },
+        )
+    }
+
     override suspend fun removeHostedWidget(appWidgetId: Int) {
         state.value = state.value.copy(
             hostedWidgets = state.value.hostedWidgets.filterNot { it.appWidgetId == appWidgetId },
         )
+    }
+
+    override suspend fun setDrawerLayoutMode(mode: DrawerLayoutMode) {
+        state.value = state.value.copy(drawerLayoutMode = mode)
+    }
+
+    override suspend fun setDrawerIconSizeDp(sizeDp: Int) {
+        state.value = state.value.copy(drawerIconSizeDp = sizeDp.coerceIn(20, 56))
+    }
+
+    override suspend fun setShowDrawerRecentApps(show: Boolean) {
+        state.value = state.value.copy(showDrawerRecentApps = show)
+    }
+
+    override suspend fun setShowDrawerFavoriteApps(show: Boolean) {
+        state.value = state.value.copy(showDrawerFavoriteApps = show)
+    }
+
+    override suspend fun setWallpaperPreset(preset: WallpaperPreset) {
+        state.value = state.value.copy(wallpaperPreset = preset)
+    }
+
+    override suspend fun setLiveWallpaperEnabled(enabled: Boolean) {
+        state.value = state.value.copy(liveWallpaperEnabled = enabled)
+    }
+
+    override suspend fun setGlassBlurIntensity(intensity: Float) {
+        state.value = state.value.copy(glassBlurIntensity = intensity.coerceIn(0f, 1f))
+    }
+
+    override suspend fun setClockRingShape(shape: ClockRingShape) {
+        state.value = state.value.copy(clockRingShape = shape)
+    }
+
+    override suspend fun setCameraRingVisibility(visibility: CameraRingVisibility) {
+        state.value = state.value.copy(cameraRingVisibility = visibility)
+    }
+
+    override suspend fun setFloatingBarStyle(style: FloatingBarStyle) {
+        state.value = state.value.copy(floatingBarStyle = style)
     }
 
     override suspend fun resetPreferences() {
