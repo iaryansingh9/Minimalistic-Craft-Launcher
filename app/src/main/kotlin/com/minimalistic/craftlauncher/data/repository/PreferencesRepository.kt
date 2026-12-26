@@ -2,17 +2,23 @@ package com.minimalistic.craftlauncher.data.repository
 
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
+import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
 import com.minimalistic.craftlauncher.data.model.ClockFormat
+import com.minimalistic.craftlauncher.data.model.ClockStyle
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
+import com.minimalistic.craftlauncher.data.model.GestureAction
+import com.minimalistic.craftlauncher.data.model.HabitEntry
+import com.minimalistic.craftlauncher.data.model.HomeRingMode
+import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Local storage contract for launcher settings, pinned/hidden apps, and digital wellbeing rules.
+ * Local storage contract for launcher settings, pinned/hidden apps, gestures, habits, widgets, and digital wellbeing rules.
  */
 interface PreferencesRepository {
     val preferences: Flow<LauncherPreferences>
@@ -39,6 +45,10 @@ interface PreferencesRepository {
 
     suspend fun setClockFormat(clockFormat: ClockFormat)
 
+    suspend fun setClockStyle(clockStyle: ClockStyle)
+
+    suspend fun setHomeRingMode(mode: HomeRingMode)
+
     suspend fun setDateFormat(dateFormat: DateFormatStyle)
 
     suspend fun setShowDockLabels(show: Boolean)
@@ -59,12 +69,22 @@ interface PreferencesRepository {
 
     suspend fun setSwipeDownNotifications(enabled: Boolean)
 
+    suspend fun setSwipeUpGesture(action: GestureAction)
+
+    suspend fun setSwipeDownGesture(action: GestureAction)
+
+    suspend fun setSwipeLeftGesture(action: GestureAction)
+
+    suspend fun setSwipeRightGesture(action: GestureAction)
+
     suspend fun setDoubleTapToLock(enabled: Boolean)
 
     // Mindful Launch Delay & In-App Time Reminder
     suspend fun setInAppReminderActive(active: Boolean)
 
     suspend fun setFloatingProgressBar(enabled: Boolean)
+
+    suspend fun setFloatingProgressBarAllApps(allApps: Boolean)
 
     suspend fun setMindfulLaunchDelayEnabled(enabled: Boolean)
 
@@ -108,6 +128,24 @@ interface PreferencesRepository {
     suspend fun setNotificationOngoingSummary(enabled: Boolean)
 
     suspend fun toggleFilteredNotificationApp(packageName: String)
+
+    // Habit Tracker
+    suspend fun upsertHabit(habit: HabitEntry)
+
+    suspend fun toggleHabitDate(habitId: String, isoDate: String)
+
+    suspend fun setPrimaryHabit(habitId: String)
+
+    suspend fun deleteHabit(habitId: String)
+
+    // Home Widgets
+    suspend fun setShowHomeWidgets(show: Boolean)
+
+    suspend fun toggleBuiltInWidget(type: BuiltInWidgetType)
+
+    suspend fun addHostedWidget(widget: HostedWidgetRecord)
+
+    suspend fun removeHostedWidget(appWidgetId: Int)
 
     suspend fun resetPreferences()
 }

@@ -87,9 +87,14 @@ object LauncherUtils {
 
     data class FormattedClock(
         val timeText: String,
+        val hoursText: String,
+        val minutesText: String,
+        val secondsText: String,
         val periodText: String?,
         val dateText: String,
         val dayProgressFraction: Float,
+        val dayRemainingFraction: Float,
+        val dayRemainingText: String,
     )
 
     fun formatClock(
@@ -105,20 +110,40 @@ object LauncherUtils {
             ClockFormat.H24 -> true
         }
         val timePattern = if (use24Hour) "HH:mm" else "h:mm"
+        val hourPattern = if (use24Hour) "HH" else "hh"
         val timeText = now.format(DateTimeFormatter.ofPattern(timePattern, locale))
+        val hoursText = now.format(DateTimeFormatter.ofPattern(hourPattern, locale))
+        val minutesText = String.format(Locale.US, "%02d", now.minute)
+        val secondsText = String.format(Locale.US, "%02d", now.second)
         val periodText = if (use24Hour) {
             null
         } else {
             now.format(DateTimeFormatter.ofPattern("a", locale))
         }
         val dateText = formatDate(now, dateFormat, locale)
-        val totalDayMinutes = (now.hour * 60 + now.minute).toFloat()
+        val elapsedMinutes = now.hour * 60 + now.minute
+        val totalDayMinutes = elapsedMinutes.toFloat()
         val progress = (totalDayMinutes / 1440f).coerceIn(0.04f, 1f)
+        val remainingMinutes = (1440 - elapsedMinutes).coerceIn(0, 1440)
+        val remainingFraction = (remainingMinutes.toFloat() / 1440f).coerceIn(0f, 1f)
+        val remH = remainingMinutes / 60
+        val remM = remainingMinutes % 60
+        val remainingText = when {
+            remH > 0 && remM > 0 -> "${remH}h ${remM}m left"
+            remH > 0 -> "${remH}h left"
+            else -> "${remM}m left"
+        }
+
         return FormattedClock(
             timeText = timeText,
+            hoursText = hoursText,
+            minutesText = minutesText,
+            secondsText = secondsText,
             periodText = periodText,
             dateText = dateText,
             dayProgressFraction = progress,
+            dayRemainingFraction = remainingFraction,
+            dayRemainingText = remainingText,
         )
     }
 
@@ -165,6 +190,13 @@ object LauncherUtils {
             hours > 0L -> "${hours}h"
             else -> "${minutes}m"
         }
+    }
+
+    fun formatElapsedMmSs(durationMs: Long): String {
+        val totalSecs = (durationMs / 1_000L).coerceAtLeast(0L)
+        val mins = totalSecs / 60L
+        val secs = totalSecs % 60L
+        return String.format(Locale.US, "%d:%02d", mins, secs)
     }
 
     fun formatBlockDurationLabel(hours: Int): String {
@@ -231,7 +263,6 @@ object LauncherUtils {
                 start == end -> todayDay in schedule.daysOfWeek
                 start < end -> todayDay in schedule.daysOfWeek && currentMinutes in start until end
                 else -> {
-                    // Overnight window e.g. 22:00 -> 07:00
                     (todayDay in schedule.daysOfWeek && currentMinutes >= start) ||
                         (yesterdayDay in schedule.daysOfWeek && currentMinutes < end)
                 }

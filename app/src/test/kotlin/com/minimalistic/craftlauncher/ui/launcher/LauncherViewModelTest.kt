@@ -3,10 +3,16 @@ package com.minimalistic.craftlauncher.ui.launcher
 import com.minimalistic.craftlauncher.data.model.AppInfo
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
+import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
 import com.minimalistic.craftlauncher.data.model.ClockFormat
+import com.minimalistic.craftlauncher.data.model.ClockStyle
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
+import com.minimalistic.craftlauncher.data.model.GestureAction
+import com.minimalistic.craftlauncher.data.model.HabitEntry
+import com.minimalistic.craftlauncher.data.model.HomeRingMode
+import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
@@ -133,8 +139,11 @@ class LauncherViewModelTest {
         viewModel.setThemeMode(ThemeMode.OLED_BLACK)
         viewModel.setFontSizeScale(FontSizeScale.LARGE)
         viewModel.setFontFamily(FontFamilyOption.MONOSPACE)
+        viewModel.setClockStyle(ClockStyle.STACKED_BOLD)
+        viewModel.setHomeRingMode(HomeRingMode.DAY_REMAINING)
         viewModel.setDateFormat(DateFormatStyle.FULL_ORDINAL)
         viewModel.setClockFormat(ClockFormat.H24)
+        viewModel.setFloatingProgressBarAllApps(true)
         viewModel.setTimeOverAction(TimeOverAction.EXIT_AND_BLOCK)
         viewModel.setExitAndBlockMinutes(30)
         viewModel.setShortVideosMasterEnabled(true)
@@ -148,10 +157,61 @@ class LauncherViewModelTest {
         assertEquals(ThemeMode.OLED_BLACK, prefs.themeMode)
         assertEquals(FontSizeScale.LARGE, prefs.fontSizeScale)
         assertEquals(FontFamilyOption.MONOSPACE, prefs.fontFamily)
+        assertEquals(ClockStyle.STACKED_BOLD, prefs.clockStyle)
+        assertEquals(HomeRingMode.DAY_REMAINING, prefs.homeRingMode)
         assertEquals(TimeOverAction.EXIT_AND_BLOCK, prefs.timeOverAction)
         assertEquals(30, prefs.exitAndBlockMinutes)
+        assertTrue(prefs.floatingProgressBarAllApps)
         assertTrue(prefs.notificationFilterEnabled)
         assertTrue("com.instagram.android" in prefs.filteredNotificationPackages)
+    }
+
+    @Test
+    fun gestures_habitCountdown_widgets_andBackStackWorkCleanly() = runTest {
+        val notes = app("Notes", "com.notes")
+        val appsRepo = FakeAppsRepository(initialApps = listOf(notes))
+        val prefsRepo = FakePreferencesRepository(LauncherPreferences(onboardingCompleted = true))
+        val viewModel = LauncherViewModel(appsRepo, prefsRepo)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        // Default: Swipe Up opens Drawer (not side swipe!) & Side Swipes do nothing
+        viewModel.onSwipeLeftGesture()
+        assertFalse(viewModel.uiState.value.isDrawerOpen)
+        viewModel.onSwipeRightGesture()
+        assertFalse(viewModel.uiState.value.isDrawerOpen)
+
+        viewModel.onSwipeUpGesture()
+        assertTrue(viewModel.uiState.value.isDrawerOpen)
+        viewModel.closeDrawer()
+        assertFalse(viewModel.uiState.value.isDrawerOpen)
+
+        // Customizing Swipe Left -> AI Assistant & Swipe Right -> Launch Notes
+        viewModel.setSwipeLeftGesture(GestureAction.openAiAssistant())
+        viewModel.setSwipeRightGesture(GestureAction.launchApp(notes.packageName))
+        viewModel.onSwipeLeftGesture()
+        assertTrue(appsRepo.aiAssistantOpened)
+        viewModel.onSwipeRightGesture()
+        assertEquals(notes.packageName, appsRepo.lastLaunchedPackage)
+
+        // Customizing Swipe Down -> Widgets Panel + Subscreen Backstack
+        viewModel.openSettings()
+        viewModel.openSubScreen(LauncherSubScreen.HABIT_TRACKER)
+        assertEquals(LauncherSubScreen.HABIT_TRACKER, viewModel.uiState.value.activeSubScreen)
+        viewModel.navigateBackFromSubScreen()
+        assertEquals(LauncherSubScreen.SETTINGS, viewModel.uiState.value.activeSubScreen)
+        viewModel.closeSettings()
+
+        // Habit Countdown Check-in & Goal Days Remaining
+        viewModel.completePrimaryHabitToday()
+        val primary = viewModel.uiState.value.preferences.habits.first { it.isPrimary }
+        assertEquals(1, primary.completedCount)
+        assertEquals(29, primary.remainingDays())
+
+        // Built-in Widgets toggle
+        viewModel.toggleBuiltInWidget(BuiltInWidgetType.HABIT_COUNTDOWN)
+        assertTrue(BuiltInWidgetType.HABIT_COUNTDOWN in viewModel.uiState.value.preferences.enabledBuiltInWidgets)
     }
 
     @Test
@@ -229,6 +289,7 @@ private class FakeAppsRepository(
 
     var lastLaunchedPackage: String? = null
     var lastUninstalledPackage: String? = null
+    var aiAssistantOpened: Boolean = false
 
     override suspend fun getInstalledApps(): List<AppInfo> = apps
     override fun observePackageChanges(): Flow<Unit> = packageChanges
@@ -256,6 +317,10 @@ private class FakeAppsRepository(
     override fun openCalendarApp(): Boolean = true
     override fun openDialerApp(customPackage: String?): Boolean = true
     override fun openCameraApp(customPackage: String?): Boolean = true
+    override fun openAiAssistant(): Boolean {
+        aiAssistantOpened = true
+        return true
+    }
     override fun expandNotificationsPanel(): Boolean = true
     override fun openDeviceSettings(): Boolean = true
     override fun openUsageAccessSettings(): Boolean = true
@@ -323,6 +388,14 @@ private class FakePreferencesRepository(
         state.value = state.value.copy(clockFormat = clockFormat)
     }
 
+    override suspend fun setClockStyle(clockStyle: ClockStyle) {
+        state.value = state.value.copy(clockStyle = clockStyle)
+    }
+
+    override suspend fun setHomeRingMode(mode: HomeRingMode) {
+        state.value = state.value.copy(homeRingMode = mode)
+    }
+
     override suspend fun setDateFormat(dateFormat: DateFormatStyle) {
         state.value = state.value.copy(dateFormat = dateFormat)
     }
@@ -363,6 +436,22 @@ private class FakePreferencesRepository(
         state.value = state.value.copy(swipeDownNotifications = enabled)
     }
 
+    override suspend fun setSwipeUpGesture(action: GestureAction) {
+        state.value = state.value.copy(swipeUpGesture = action)
+    }
+
+    override suspend fun setSwipeDownGesture(action: GestureAction) {
+        state.value = state.value.copy(swipeDownGesture = action)
+    }
+
+    override suspend fun setSwipeLeftGesture(action: GestureAction) {
+        state.value = state.value.copy(swipeLeftGesture = action)
+    }
+
+    override suspend fun setSwipeRightGesture(action: GestureAction) {
+        state.value = state.value.copy(swipeRightGesture = action)
+    }
+
     override suspend fun setDoubleTapToLock(enabled: Boolean) {
         state.value = state.value.copy(doubleTapToLock = enabled)
     }
@@ -373,6 +462,10 @@ private class FakePreferencesRepository(
 
     override suspend fun setFloatingProgressBar(enabled: Boolean) {
         state.value = state.value.copy(floatingProgressBar = enabled)
+    }
+
+    override suspend fun setFloatingProgressBarAllApps(allApps: Boolean) {
+        state.value = state.value.copy(floatingProgressBarAllApps = allApps)
     }
 
     override suspend fun setMindfulLaunchDelayEnabled(enabled: Boolean) {
@@ -472,6 +565,59 @@ private class FakePreferencesRepository(
         val updated = state.value.filteredNotificationPackages.toMutableSet()
         if (!updated.add(packageName)) updated.remove(packageName)
         state.value = state.value.copy(filteredNotificationPackages = updated)
+    }
+
+    override suspend fun upsertHabit(habit: HabitEntry) {
+        val updated = state.value.habits.toMutableList()
+        val idx = updated.indexOfFirst { it.id == habit.id }
+        if (idx >= 0) updated[idx] = habit else updated.add(habit)
+        state.value = state.value.copy(habits = updated)
+    }
+
+    override suspend fun toggleHabitDate(habitId: String, isoDate: String) {
+        state.value = state.value.copy(
+            habits = state.value.habits.map { habit ->
+                if (habit.id == habitId) {
+                    val dates = habit.completedDates.toMutableSet()
+                    if (!dates.add(isoDate)) dates.remove(isoDate)
+                    habit.copy(completedDates = dates)
+                } else {
+                    habit
+                }
+            },
+        )
+    }
+
+    override suspend fun setPrimaryHabit(habitId: String) {
+        state.value = state.value.copy(
+            habits = state.value.habits.map { it.copy(isPrimary = it.id == habitId) },
+        )
+    }
+
+    override suspend fun deleteHabit(habitId: String) {
+        state.value = state.value.copy(
+            habits = state.value.habits.filterNot { it.id == habitId },
+        )
+    }
+
+    override suspend fun setShowHomeWidgets(show: Boolean) {
+        state.value = state.value.copy(showHomeWidgets = show)
+    }
+
+    override suspend fun toggleBuiltInWidget(type: BuiltInWidgetType) {
+        val updated = state.value.enabledBuiltInWidgets.toMutableSet()
+        if (!updated.add(type)) updated.remove(type)
+        state.value = state.value.copy(enabledBuiltInWidgets = updated)
+    }
+
+    override suspend fun addHostedWidget(widget: HostedWidgetRecord) {
+        state.value = state.value.copy(hostedWidgets = state.value.hostedWidgets + widget)
+    }
+
+    override suspend fun removeHostedWidget(appWidgetId: Int) {
+        state.value = state.value.copy(
+            hostedWidgets = state.value.hostedWidgets.filterNot { it.appWidgetId == appWidgetId },
+        )
     }
 
     override suspend fun resetPreferences() {

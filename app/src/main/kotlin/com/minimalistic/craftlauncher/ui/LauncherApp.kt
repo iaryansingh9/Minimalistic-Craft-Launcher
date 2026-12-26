@@ -1,6 +1,9 @@
 package com.minimalistic.craftlauncher.ui
 
+import android.app.Activity
 import android.app.role.RoleManager
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -9,7 +12,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +22,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -26,28 +30,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.minimalistic.craftlauncher.data.model.HomeRingMode
+import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
 import com.minimalistic.craftlauncher.ui.blocking.BlockNowScreen
 import com.minimalistic.craftlauncher.ui.blocking.BlockedInterceptScreen
 import com.minimalistic.craftlauncher.ui.blocking.BlockingSchedulesScreen
 import com.minimalistic.craftlauncher.ui.components.AppOptionsBottomSheet
 import com.minimalistic.craftlauncher.ui.drawer.AppDrawerSheet
+import com.minimalistic.craftlauncher.ui.habits.HabitTrackerScreen
 import com.minimalistic.craftlauncher.ui.home.HomeScreen
 import com.minimalistic.craftlauncher.ui.launcher.LauncherSubScreen
 import com.minimalistic.craftlauncher.ui.launcher.LauncherViewModel
@@ -59,6 +68,8 @@ import com.minimalistic.craftlauncher.ui.reels.ShortVideosBlockerScreen
 import com.minimalistic.craftlauncher.ui.screentime.ScreenTimeScreen
 import com.minimalistic.craftlauncher.ui.settings.SettingsScreen
 import com.minimalistic.craftlauncher.ui.theme.MinimalisticCraftLauncherTheme
+import com.minimalistic.craftlauncher.ui.widgets.HomeWidgetsScreen
+import com.minimalistic.craftlauncher.util.AppWidgetHostManager
 
 @Composable
 fun LauncherApp(
@@ -69,6 +80,94 @@ fun LauncherApp(
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     var blockNowInitialPackage by remember { mutableStateOf<String?>(null) }
+    var batteryPercent by remember { mutableIntStateOf(100) }
+
+    val widgetHostManager = remember(context) { AppWidgetHostManager(context) }
+    var pendingWidgetProvider by remember { mutableStateOf<AppWidgetProviderInfo?>(null) }
+    var pendingWidgetId by remember { mutableIntStateOf(AppWidgetManager.INVALID_APPWIDGET_ID) }
+
+    val widgetConfigureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val provider = pendingWidgetProvider
+        val widgetId = pendingWidgetId
+        if (result.resultCode == Activity.RESULT_OK && provider != null && widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            viewModel.addHostedWidget(
+                HostedWidgetRecord(
+                    appWidgetId = widgetId,
+                    providerPackage = provider.provider.packageName,
+                    providerClass = provider.provider.className,
+                    label = widgetHostManager.loadProviderLabel(provider),
+                ),
+            )
+            viewModel.showMessage("Added widget: ${widgetHostManager.loadProviderLabel(provider)}")
+        } else if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            widgetHostManager.deleteAppWidgetId(widgetId)
+        }
+        pendingWidgetProvider = null
+        pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+    }
+
+    val widgetBindLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val provider = pendingWidgetProvider
+        val widgetId = pendingWidgetId
+        if (result.resultCode == Activity.RESULT_OK && provider != null && widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            val configureIntent = widgetHostManager.createConfigureIntent(provider, widgetId)
+            if (configureIntent != null) {
+                runCatching { widgetConfigureLauncher.launch(configureIntent) }
+                    .onFailure { widgetHostManager.deleteAppWidgetId(widgetId) }
+            } else {
+                viewModel.addHostedWidget(
+                    HostedWidgetRecord(
+                        appWidgetId = widgetId,
+                        providerPackage = provider.provider.packageName,
+                        providerClass = provider.provider.className,
+                        label = widgetHostManager.loadProviderLabel(provider),
+                    ),
+                )
+                viewModel.showMessage("Added widget: ${widgetHostManager.loadProviderLabel(provider)}")
+                pendingWidgetProvider = null
+                pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+            }
+        } else {
+            if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                widgetHostManager.deleteAppWidgetId(widgetId)
+            }
+            pendingWidgetProvider = null
+            pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+        }
+    }
+
+    val addAndroidWidget: (AppWidgetProviderInfo) -> Unit = { provider ->
+        val appWidgetId = widgetHostManager.allocateAppWidgetId()
+        val allowed = widgetHostManager.bindAppWidgetIfAllowed(appWidgetId, provider.provider)
+        if (allowed) {
+            val configureIntent = widgetHostManager.createConfigureIntent(provider, appWidgetId)
+            if (configureIntent != null) {
+                pendingWidgetProvider = provider
+                pendingWidgetId = appWidgetId
+                runCatching { widgetConfigureLauncher.launch(configureIntent) }
+                    .onFailure { widgetHostManager.deleteAppWidgetId(appWidgetId) }
+            } else {
+                viewModel.addHostedWidget(
+                    HostedWidgetRecord(
+                        appWidgetId = appWidgetId,
+                        providerPackage = provider.provider.packageName,
+                        providerClass = provider.provider.className,
+                        label = widgetHostManager.loadProviderLabel(provider),
+                    ),
+                )
+                viewModel.showMessage("Added widget: ${widgetHostManager.loadProviderLabel(provider)}")
+            }
+        } else {
+            pendingWidgetProvider = provider
+            pendingWidgetId = appWidgetId
+            runCatching { widgetBindLauncher.launch(widgetHostManager.createBindIntent(appWidgetId, provider.provider)) }
+                .onFailure { widgetHostManager.deleteAppWidgetId(appWidgetId) }
+        }
+    }
 
     val roleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -92,16 +191,22 @@ fun LauncherApp(
         }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, widgetHostManager) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshDefaultLauncherStatus()
-                viewModel.refreshInstalledApps()
-                viewModel.refreshPermissionsAndUsage()
+            when (event) {
+                Lifecycle.Event.ON_START -> widgetHostManager.startListening()
+                Lifecycle.Event.ON_STOP -> widgetHostManager.stopListening()
+                Lifecycle.Event.ON_RESUME -> {
+                    viewModel.refreshDefaultLauncherStatus()
+                    viewModel.refreshInstalledApps()
+                    viewModel.refreshPermissionsAndUsage()
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            widgetHostManager.stopListening()
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
@@ -133,21 +238,27 @@ fun LauncherApp(
     }
 
     val monochromeModifier = if (uiState.preferences.monochromeMode) {
-        Modifier.drawWithContent {
-            val matrix = ColorMatrix().apply { setToSaturation(0f) }
-            val paint = Paint().apply { colorFilter = ColorFilter.colorMatrix(matrix) }
-            drawIntoCanvas { canvas ->
-                canvas.saveLayer(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height), paint)
-                drawContent()
-                canvas.restore()
+        Modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                val matrix = ColorMatrix().apply { setToSaturation(0f) }
+                val paint = Paint().apply { colorFilter = ColorFilter.colorMatrix(matrix) }
+                drawIntoCanvas { canvas ->
+                    canvas.saveLayer(
+                        androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
+                        paint,
+                    )
+                    drawContent()
+                    canvas.restore()
+                }
             }
-        }
     } else {
         Modifier
     }
 
     MinimalisticCraftLauncherTheme(
         themeMode = uiState.preferences.themeMode,
+        monochromeMode = uiState.preferences.monochromeMode,
         fontSizeScale = uiState.preferences.fontSizeScale,
         fontFamily = uiState.preferences.fontFamily,
     ) {
@@ -158,17 +269,26 @@ fun LauncherApp(
         ) {
             HomeScreen(
                 pinnedApps = uiState.pinnedApps,
-                clockFormat = uiState.preferences.clockFormat,
-                dateFormat = uiState.preferences.dateFormat,
-                showChargingAnimation = uiState.preferences.showChargingAnimation,
-                phoneShortcutPackage = uiState.preferences.phoneShortcutPackage,
-                cameraShortcutPackage = uiState.preferences.cameraShortcutPackage,
+                preferences = uiState.preferences,
+                usageSummary = uiState.usageSummary,
+                widgetHostManager = widgetHostManager,
                 isDefaultLauncher = uiState.isDefaultLauncher,
                 onOpenDrawer = { viewModel.openDrawer() },
                 onSwipeUpGesture = { viewModel.onSwipeUpGesture() },
                 onSwipeDownGesture = { viewModel.onSwipeDownGesture() },
+                onSwipeLeftGesture = { viewModel.onSwipeLeftGesture() },
+                onSwipeRightGesture = { viewModel.onSwipeRightGesture() },
                 onDoubleTapHome = { viewModel.onDoubleTapHome() },
                 onOpenSettings = { viewModel.openSettings() },
+                onOpenHabits = { viewModel.openSubScreen(LauncherSubScreen.HABIT_TRACKER) },
+                onOpenBlockNow = { viewModel.openSubScreen(LauncherSubScreen.BLOCK_NOW) },
+                onCycleRingMode = {
+                    val modes = HomeRingMode.entries
+                    val next = modes[(modes.indexOf(uiState.preferences.homeRingMode) + 1) % modes.size]
+                    viewModel.setHomeRingMode(next)
+                    viewModel.showMessage("Ring indicator: ${next.label}")
+                },
+                onTogglePrimaryHabitToday = { viewModel.completePrimaryHabitToday() },
                 onSetDefaultLauncher = requestDefaultLauncher,
                 onAppClick = { viewModel.launchApp(it) },
                 onAppLongPress = { viewModel.openAppOptions(it) },
@@ -176,12 +296,14 @@ fun LauncherApp(
                 onCalendarClick = { viewModel.openCalendarApp() },
                 onDialerClick = { viewModel.onDialerShortcutClick() },
                 onCameraClick = { viewModel.onCameraShortcutClick() },
+                onBatteryPercentChanged = { batteryPercent = it },
             )
 
+            // Vertical bottom-to-top App Drawer transition (matches swipe-up gesture)
             AnimatedVisibility(
                 visible = uiState.isDrawerOpen,
-                enter = slideInHorizontally { it } + fadeIn(),
-                exit = slideOutHorizontally { it } + fadeOut(),
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
             ) {
                 AppDrawerSheet(
                     apps = uiState.filteredApps,
@@ -220,10 +342,17 @@ fun LauncherApp(
                             }
                             viewModel.openSubScreen(screen)
                         },
-                        onMonochromeChange = { viewModel.setMonochromeMode(it) },
+                        onMonochromeChange = { enabled ->
+                            viewModel.setMonochromeMode(enabled)
+                            viewModel.showMessage(
+                                if (enabled) "Monochrome mode ON (grayscale active)" else "Monochrome mode OFF",
+                            )
+                        },
                         onThemeModeChange = { viewModel.setThemeMode(it) },
                         onFontSizeChange = { viewModel.setFontSizeScale(it) },
                         onFontFamilyChange = { viewModel.setFontFamily(it) },
+                        onClockStyleChange = { viewModel.setClockStyle(it) },
+                        onHomeRingModeChange = { viewModel.setHomeRingMode(it) },
                         onClockFormatChange = { viewModel.setClockFormat(it) },
                         onDateFormatChange = { viewModel.setDateFormat(it) },
                         onChargingAnimationChange = { viewModel.setShowChargingAnimation(it) },
@@ -233,9 +362,12 @@ fun LauncherApp(
                         onPhoneShortcutChange = { viewModel.setPhoneShortcutPackage(it) },
                         onCameraShortcutChange = { viewModel.setCameraShortcutPackage(it) },
                         onAlarmShortcutChange = { viewModel.setAlarmShortcutPackage(it) },
-                        onSwipeUpActionChange = { viewModel.setSwipeUpActionPackage(it) },
-                        onSwipeDownNotificationsChange = { viewModel.setSwipeDownNotifications(it) },
+                        onSwipeUpGestureChange = { viewModel.setSwipeUpGesture(it) },
+                        onSwipeDownGestureChange = { viewModel.setSwipeDownGesture(it) },
+                        onSwipeLeftGestureChange = { viewModel.setSwipeLeftGesture(it) },
+                        onSwipeRightGestureChange = { viewModel.setSwipeRightGesture(it) },
                         onDoubleTapLockChange = { viewModel.setDoubleTapToLock(it) },
+                        onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings() },
                         onExitLauncher = { viewModel.openHomeSettings() },
                         onOpenDeviceSettings = { viewModel.openDeviceSettings() },
                         onOpenWallpaperPicker = { viewModel.openWallpaperPicker() },
@@ -256,10 +388,13 @@ fun LauncherApp(
                         preferences = uiState.preferences,
                         installedApps = uiState.installedApps,
                         isPrecisionModeActive = uiState.permissionStatus.accessibilityPrecision,
+                        hasOverlayPermission = uiState.permissionStatus.overlayPermission,
                         onBack = { viewModel.navigateBackFromSubScreen() },
                         onOpenPrecisionSettings = { viewModel.openAccessibilitySettings() },
+                        onOpenOverlaySettings = { viewModel.openOverlayPermissionSettings() },
                         onInAppReminderChange = { viewModel.setInAppReminderActive(it) },
                         onFloatingProgressBarChange = { viewModel.setFloatingProgressBar(it) },
+                        onFloatingProgressBarAllAppsChange = { viewModel.setFloatingProgressBarAllApps(it) },
                         onMindfulDelayEnabledChange = { viewModel.setMindfulLaunchDelayEnabled(it) },
                         onMindfulDelaySecondsChange = { viewModel.setMindfulDelaySeconds(it) },
                         onReminderIntervalChange = { viewModel.setReminderIntervalMinutes(it) },
@@ -320,6 +455,35 @@ fun LauncherApp(
                         onToggleAppFiltered = { viewModel.toggleFilteredNotificationApp(it) },
                         onClearNotifications = { viewModel.clearFilteredNotifications() },
                         onOpenNotificationApp = { viewModel.openFilteredNotificationApp(it) },
+                    )
+
+                    LauncherSubScreen.HABIT_TRACKER -> HabitTrackerScreen(
+                        habits = uiState.preferences.habits,
+                        homeRingMode = uiState.preferences.homeRingMode,
+                        onBack = { viewModel.navigateBackFromSubScreen() },
+                        onSelectRingMode = { viewModel.setHomeRingMode(it) },
+                        onToggleHabitToday = { id, iso -> viewModel.toggleHabitDate(id, iso) },
+                        onSetPrimaryHabit = { viewModel.setPrimaryHabit(it) },
+                        onSaveHabit = { viewModel.upsertHabit(it) },
+                        onDeleteHabit = { viewModel.deleteHabit(it) },
+                    )
+
+                    LauncherSubScreen.WIDGETS_MANAGER -> HomeWidgetsScreen(
+                        preferences = uiState.preferences,
+                        usageSummary = uiState.usageSummary,
+                        widgetHostManager = widgetHostManager,
+                        batteryPercent = batteryPercent,
+                        onBack = { viewModel.navigateBackFromSubScreen() },
+                        onShowHomeWidgetsChange = { viewModel.setShowHomeWidgets(it) },
+                        onToggleBuiltInWidget = { viewModel.toggleBuiltInWidget(it) },
+                        onRequestAddAndroidWidget = addAndroidWidget,
+                        onRemoveHostedWidget = { widgetId ->
+                            widgetHostManager.deleteAppWidgetId(widgetId)
+                            viewModel.removeHostedWidget(widgetId)
+                        },
+                        onTogglePrimaryHabitToday = { viewModel.completePrimaryHabitToday() },
+                        onOpenHabits = { viewModel.openSubScreen(LauncherSubScreen.HABIT_TRACKER) },
+                        onOpenBlockNow = { viewModel.openSubScreen(LauncherSubScreen.BLOCK_NOW) },
                     )
 
                     null -> Unit

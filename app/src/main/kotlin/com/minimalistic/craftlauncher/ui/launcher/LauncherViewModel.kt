@@ -6,11 +6,18 @@ import androidx.lifecycle.viewModelScope
 import com.minimalistic.craftlauncher.data.model.AppInfo
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
+import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
 import com.minimalistic.craftlauncher.data.model.ClockFormat
+import com.minimalistic.craftlauncher.data.model.ClockStyle
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
 import com.minimalistic.craftlauncher.data.model.FilteredNotificationItem
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
+import com.minimalistic.craftlauncher.data.model.GestureAction
+import com.minimalistic.craftlauncher.data.model.GestureActionType
+import com.minimalistic.craftlauncher.data.model.HabitEntry
+import com.minimalistic.craftlauncher.data.model.HomeRingMode
+import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.PermissionStatus
 import com.minimalistic.craftlauncher.data.model.ThemeMode
@@ -33,6 +40,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 class LauncherViewModel(
     private val appsRepository: AppsRepository,
@@ -212,15 +220,22 @@ class LauncherViewModel(
         }
     }
 
+    private val subScreenBackStack = ArrayDeque<LauncherSubScreen>()
+
     fun openSubScreen(screen: LauncherSubScreen) {
         selectedAppForMenu.value = null
+        val current = activeSubScreen.value
+        if (current != null && current != screen) {
+            subScreenBackStack.addLast(current)
+        }
         activeSubScreen.value = screen
         if (screen == LauncherSubScreen.ONBOARDING ||
             screen == LauncherSubScreen.SCREEN_TIME ||
             screen == LauncherSubScreen.BLOCK_NOW ||
             screen == LauncherSubScreen.MINDFUL_DELAY ||
             screen == LauncherSubScreen.SHORT_VIDEOS ||
-            screen == LauncherSubScreen.NOTIFICATION_FILTER
+            screen == LauncherSubScreen.NOTIFICATION_FILTER ||
+            screen == LauncherSubScreen.WIDGETS_MANAGER
         ) {
             refreshPermissionsAndUsage()
         }
@@ -228,9 +243,17 @@ class LauncherViewModel(
 
     fun navigateBackFromSubScreen() {
         val current = activeSubScreen.value
-        activeSubScreen.value = when (current) {
-            LauncherSubScreen.SETTINGS, LauncherSubScreen.ONBOARDING, null -> null
-            else -> LauncherSubScreen.SETTINGS
+        if (subScreenBackStack.isNotEmpty()) {
+            activeSubScreen.value = subScreenBackStack.removeLast()
+        } else {
+            activeSubScreen.value = when (current) {
+                LauncherSubScreen.SETTINGS,
+                LauncherSubScreen.ONBOARDING,
+                LauncherSubScreen.HABIT_TRACKER,
+                LauncherSubScreen.WIDGETS_MANAGER,
+                null -> null
+                else -> LauncherSubScreen.SETTINGS
+            }
         }
     }
 
@@ -239,12 +262,14 @@ class LauncherViewModel(
     }
 
     fun closeSettings() {
+        subScreenBackStack.clear()
         activeSubScreen.value = null
     }
 
     fun completeOnboarding() {
         viewModelScope.launch {
             preferencesRepository.setOnboardingCompleted(true)
+            subScreenBackStack.clear()
             activeSubScreen.value = null
         }
     }
@@ -253,6 +278,7 @@ class LauncherViewModel(
         selectedAppForMenu.value = null
         mindfulPromptApp.value = null
         blockedIntercept.value = null
+        subScreenBackStack.clear()
         activeSubScreen.value = null
         isDrawerOpen.value = false
         openDrawerWithKeyboard.value = false
@@ -330,24 +356,67 @@ class LauncherViewModel(
         launchApp(topMatch)
     }
 
-    fun onSwipeUpGesture() {
-        val actionPkg = uiState.value.preferences.swipeUpActionPackage
-        if (actionPkg == LauncherPreferences.SWIPE_UP_SEARCH) {
-            openDrawer(focusSearch = true)
-        } else {
-            val target = uiState.value.installedApps.firstOrNull { it.packageName == actionPkg }
-            if (target != null) {
-                launchApp(target)
-            } else {
-                openDrawer(focusSearch = true)
+    fun onSwipeUpGesture() = executeGestureAction(uiState.value.preferences.swipeUpGesture)
+
+    fun onSwipeDownGesture() = executeGestureAction(uiState.value.preferences.swipeDownGesture)
+
+    fun onSwipeLeftGesture() = executeGestureAction(uiState.value.preferences.swipeLeftGesture)
+
+    fun onSwipeRightGesture() = executeGestureAction(uiState.value.preferences.swipeRightGesture)
+
+    private fun executeGestureAction(action: GestureAction) {
+        when (action.type) {
+            GestureActionType.OPEN_DRAWER -> openDrawer(focusSearch = false)
+            GestureActionType.OPEN_SEARCH -> openDrawer(focusSearch = true)
+            GestureActionType.OPEN_WIDGETS -> openSubScreen(LauncherSubScreen.WIDGETS_MANAGER)
+            GestureActionType.EXPAND_NOTIFICATIONS -> {
+                if (!appsRepository.expandNotificationsPanel()) {
+                    WellbeingRuntimeState.requestOpenNotifications()
+                }
             }
+            GestureActionType.OPEN_AI_ASSISTANT -> {
+                if (!appsRepository.openAiAssistant()) {
+                    _events.tryEmit(LauncherEvent.ShowMessage("No AI assistant app found on device"))
+                }
+            }
+            GestureActionType.COMPLETE_HABIT -> completePrimaryHabitToday()
+            GestureActionType.LAUNCH_APP -> {
+                val pkg = action.packageName.orEmpty()
+                val target = uiState.value.installedApps.firstOrNull { it.packageName == pkg }
+                if (target != null) {
+                    launchApp(target)
+                } else if (pkg.isNotBlank() && appsRepository.launchPackage(pkg)) {
+                    // Launched package outside launcher drawer
+                } else {
+                    _events.tryEmit(LauncherEvent.ShowMessage("App unavailable for gesture shortcut"))
+                }
+            }
+            GestureActionType.NONE -> Unit
         }
     }
 
-    fun onSwipeDownGesture() {
-        if (!uiState.value.preferences.swipeDownNotifications) return
-        if (!appsRepository.expandNotificationsPanel()) {
-            WellbeingRuntimeState.requestOpenNotifications()
+    fun completePrimaryHabitToday() {
+        val habits = uiState.value.preferences.habits
+        val primary = habits.firstOrNull { it.isPrimary } ?: habits.firstOrNull()
+        if (primary == null) {
+            openSubScreen(LauncherSubScreen.HABIT_TRACKER)
+            return
+        }
+        val todayIso = LocalDate.now().toString()
+        val willBeDone = !primary.isCompletedOn(todayIso)
+        viewModelScope.launch {
+            preferencesRepository.toggleHabitDate(primary.id, todayIso)
+            val newRemaining = if (willBeDone) {
+                (primary.remainingDays() - 1).coerceAtLeast(0)
+            } else {
+                primary.remainingDays() + 1
+            }
+            val msg = if (willBeDone) {
+                "${primary.title}: Today marked done (${newRemaining}d left)"
+            } else {
+                "${primary.title}: Unchecked today (${newRemaining}d left)"
+            }
+            _events.tryEmit(LauncherEvent.ShowMessage(msg))
         }
     }
 
@@ -433,6 +502,8 @@ class LauncherViewModel(
     fun setFontSizeScale(scale: FontSizeScale) = viewModelScope.launch { preferencesRepository.setFontSizeScale(scale) }
     fun setFontFamily(fontFamily: FontFamilyOption) = viewModelScope.launch { preferencesRepository.setFontFamily(fontFamily) }
     fun setClockFormat(clockFormat: ClockFormat) = viewModelScope.launch { preferencesRepository.setClockFormat(clockFormat) }
+    fun setClockStyle(clockStyle: ClockStyle) = viewModelScope.launch { preferencesRepository.setClockStyle(clockStyle) }
+    fun setHomeRingMode(mode: HomeRingMode) = viewModelScope.launch { preferencesRepository.setHomeRingMode(mode) }
     fun setDateFormat(dateFormat: DateFormatStyle) = viewModelScope.launch { preferencesRepository.setDateFormat(dateFormat) }
     fun setShowDockLabels(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowDockLabels(show) }
     fun setAutoFocusSearch(autoFocus: Boolean) = viewModelScope.launch { preferencesRepository.setAutoFocusSearch(autoFocus) }
@@ -443,11 +514,16 @@ class LauncherViewModel(
     fun setAlarmShortcutPackage(pkg: String) = viewModelScope.launch { preferencesRepository.setAlarmShortcutPackage(pkg) }
     fun setSwipeUpActionPackage(pkg: String) = viewModelScope.launch { preferencesRepository.setSwipeUpActionPackage(pkg) }
     fun setSwipeDownNotifications(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setSwipeDownNotifications(enabled) }
+    fun setSwipeUpGesture(action: GestureAction) = viewModelScope.launch { preferencesRepository.setSwipeUpGesture(action) }
+    fun setSwipeDownGesture(action: GestureAction) = viewModelScope.launch { preferencesRepository.setSwipeDownGesture(action) }
+    fun setSwipeLeftGesture(action: GestureAction) = viewModelScope.launch { preferencesRepository.setSwipeLeftGesture(action) }
+    fun setSwipeRightGesture(action: GestureAction) = viewModelScope.launch { preferencesRepository.setSwipeRightGesture(action) }
     fun setDoubleTapToLock(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setDoubleTapToLock(enabled) }
 
     // Mindful Launch Delay & In-App Time Reminder
     fun setInAppReminderActive(active: Boolean) = viewModelScope.launch { preferencesRepository.setInAppReminderActive(active) }
     fun setFloatingProgressBar(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setFloatingProgressBar(enabled) }
+    fun setFloatingProgressBarAllApps(allApps: Boolean) = viewModelScope.launch { preferencesRepository.setFloatingProgressBarAllApps(allApps) }
     fun setMindfulLaunchDelayEnabled(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setMindfulLaunchDelayEnabled(enabled) }
     fun setMindfulDelaySeconds(seconds: Int) = viewModelScope.launch { preferencesRepository.setMindfulDelaySeconds(seconds) }
     fun setReminderIntervalMinutes(minutes: Int) = viewModelScope.launch { preferencesRepository.setReminderIntervalMinutes(minutes) }
@@ -516,6 +592,22 @@ class LauncherViewModel(
 
     fun openFilteredNotificationApp(packageName: String) {
         appsRepository.launchPackage(packageName)
+    }
+
+    // Habit Tracker
+    fun upsertHabit(habit: HabitEntry) = viewModelScope.launch { preferencesRepository.upsertHabit(habit) }
+    fun toggleHabitDate(habitId: String, isoDate: String) = viewModelScope.launch { preferencesRepository.toggleHabitDate(habitId, isoDate) }
+    fun setPrimaryHabit(habitId: String) = viewModelScope.launch { preferencesRepository.setPrimaryHabit(habitId) }
+    fun deleteHabit(habitId: String) = viewModelScope.launch { preferencesRepository.deleteHabit(habitId) }
+
+    // Home Widgets
+    fun setShowHomeWidgets(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowHomeWidgets(show) }
+    fun toggleBuiltInWidget(type: BuiltInWidgetType) = viewModelScope.launch { preferencesRepository.toggleBuiltInWidget(type) }
+    fun addHostedWidget(widget: HostedWidgetRecord) = viewModelScope.launch { preferencesRepository.addHostedWidget(widget) }
+    fun removeHostedWidget(appWidgetId: Int) = viewModelScope.launch { preferencesRepository.removeHostedWidget(appWidgetId) }
+
+    fun showMessage(message: String) {
+        _events.tryEmit(LauncherEvent.ShowMessage(message))
     }
 
     // System & Permission Intents

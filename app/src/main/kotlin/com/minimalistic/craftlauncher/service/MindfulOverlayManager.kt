@@ -4,10 +4,13 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -17,10 +20,11 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
+import com.minimalistic.craftlauncher.util.LauncherUtils
 
 /**
  * Pure local WindowManager overlay presenter for Mindful Launch Delay,
- * Blocked App Intercept, Floating In-App Progress Bar, Time-Over Reminders,
+ * Blocked App Intercept, Floating In-App Progress Bar HUD, Time-Over Reminders,
  * and Short Videos blocked pill toasts when SYSTEM_ALERT_WINDOW is granted.
  */
 class MindfulOverlayManager(
@@ -31,7 +35,9 @@ class MindfulOverlayManager(
 
     private var modalView: View? = null
     private var progressOverlayView: View? = null
-    private var progressBarView: ProgressBar? = null
+    private var progressLabelView: TextView? = null
+    private var progressTimeView: TextView? = null
+    private var progressClipDrawable: ClipDrawable? = null
     private var toastBannerView: View? = null
     private var countdownRunnable: Runnable? = null
 
@@ -280,49 +286,133 @@ class MindfulOverlayManager(
         }
     }
 
-    fun updateFloatingProgressBar(progressPercent: Int) {
+    /**
+     * Renders a sleek pure-black pill HUD cleanly below the system status bar so progress is
+     * unmistakably visible inside any foreground app from second 0 to 100%, unaffected by theme
+     * ProgressBar quirks or display cutouts.
+     */
+    fun updateFloatingProgressBar(
+        appLabel: String,
+        elapsedMs: Long,
+        limitMs: Long,
+    ) {
         if (!canShowOverlay()) return
+        val safeLimit = limitMs.coerceAtLeast(1_000L)
+        val pct = ((elapsedMs.toDouble() / safeLimit.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+        val elapsedStr = LauncherUtils.formatElapsedMmSs(elapsedMs)
+        val limitMinutes = (safeLimit / 60_000L).coerceAtLeast(1L)
+        val timeSummary = "$elapsedStr / ${limitMinutes}m · ${pct}%"
+        // Keep a crisp visible notch even in early seconds (min level 250 / 10000 = 2.5%)
+        val clipLevel = (pct * 100).coerceIn(250, 10_000)
+
         mainHandler.post {
             if (progressOverlayView == null) {
-                val container = FrameLayout(context)
-                val bar = ProgressBar(
-                    context,
-                    null,
-                    android.R.attr.progressBarStyleHorizontal,
-                ).apply {
-                    max = 100
-                    progress = progressPercent.coerceIn(0, 100)
-                    progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-                    progressBackgroundTintList = android.content.res.ColorStateList.valueOf(
-                        Color.parseColor("#33FFFFFF"),
-                    )
+                val wrapper = FrameLayout(context).apply {
+                    setPadding(dp(14), 0, dp(14), 0)
                 }
-                container.addView(
-                    bar,
+
+                val capsule = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), dp(6), dp(12), dp(7))
+                    background = GradientDrawable().apply {
+                        setColor(Color.argb(238, 0, 0, 0))
+                        cornerRadius = dp(14).toFloat()
+                        setStroke(dp(1), Color.argb(135, 255, 255, 255))
+                    }
+                }
+
+                val headerRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+
+                val nameTv = TextView(context).apply {
+                    text = appLabel
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+
+                val timeTv = TextView(context).apply {
+                    text = timeSummary
+                    setTextColor(Color.parseColor("#CFCFCF"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    typeface = Typeface.MONOSPACE
+                    gravity = Gravity.END
+                    maxLines = 1
+                }
+
+                headerRow.addView(
+                    nameTv,
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+                )
+                headerRow.addView(
+                    timeTv,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { marginStart = dp(8) },
+                )
+
+                val trackBg = GradientDrawable().apply {
+                    setColor(Color.argb(65, 255, 255, 255))
+                    cornerRadius = dp(999).toFloat()
+                }
+                val fillDrawable = GradientDrawable().apply {
+                    setColor(Color.WHITE)
+                    cornerRadius = dp(999).toFloat()
+                }
+                val clipDrawable = ClipDrawable(fillDrawable, Gravity.START, ClipDrawable.HORIZONTAL).apply {
+                    level = clipLevel
+                }
+                val barView = View(context).apply {
+                    background = LayerDrawable(arrayOf(trackBg, clipDrawable))
+                }
+
+                capsule.addView(headerRow)
+                capsule.addView(
+                    barView,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        dp(4),
+                    ).apply { topMargin = dp(5) },
+                )
+
+                wrapper.addView(
+                    capsule,
                     FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT,
-                        dp(4),
-                        Gravity.TOP,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
                     ),
                 )
+
+                // Omit FLAG_LAYOUT_IN_SCREEN so Android positions Gravity.TOP cleanly below the status bar / cutout
                 val params = WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
-                    dp(6),
+                    WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                         WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     PixelFormat.TRANSLUCENT,
                 ).apply {
-                    gravity = Gravity.TOP
+                    gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                    y = dp(4)
                 }
+
                 runCatching {
-                    windowManager.addView(container, params)
-                    progressOverlayView = container
-                    progressBarView = bar
+                    windowManager.addView(wrapper, params)
+                    progressOverlayView = wrapper
+                    progressLabelView = nameTv
+                    progressTimeView = timeTv
+                    progressClipDrawable = clipDrawable
                 }
             } else {
-                progressBarView?.progress = progressPercent.coerceIn(0, 100)
+                progressLabelView?.text = appLabel
+                progressTimeView?.text = timeSummary
+                progressClipDrawable?.level = clipLevel
             }
         }
     }
@@ -333,7 +423,9 @@ class MindfulOverlayManager(
                 runCatching { windowManager.removeView(view) }
             }
             progressOverlayView = null
-            progressBarView = null
+            progressLabelView = null
+            progressTimeView = null
+            progressClipDrawable = null
         }
     }
 

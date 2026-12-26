@@ -8,8 +8,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,7 +72,6 @@ import com.minimalistic.craftlauncher.data.model.AppInfo
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.util.LauncherUtils
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -117,23 +116,45 @@ fun AppDrawerSheet(
         LauncherUtils.buildSectionIndices(apps).mapValues { (_, idx) -> idx + alphaOffset }
     }
 
-    var swipeDx by remember { mutableFloatStateOf(0f) }
+    var pullDownAccumulated by remember { mutableFloatStateOf(0f) }
+    val nestedScrollConnection = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(
+                available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+            ): androidx.compose.ui.geometry.Offset {
+                if (available.y < 0f) {
+                    pullDownAccumulated = 0f
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: androidx.compose.ui.geometry.Offset,
+                available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+            ): androidx.compose.ui.geometry.Offset {
+                if (available.y > 0f && !listState.canScrollBackward) {
+                    pullDownAccumulated += available.y
+                    if (pullDownAccumulated > 140f) {
+                        pullDownAccumulated = 0f
+                        focusManager.clearFocus()
+                        onCloseDrawer()
+                    }
+                } else {
+                    pullDownAccumulated = 0f
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
+
+    var headerDy by remember { mutableFloatStateOf(0f) }
 
     Surface(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { swipeDx = 0f },
-                    onHorizontalDrag = { _, dragAmount -> swipeDx += dragAmount },
-                    onDragEnd = {
-                        if (abs(swipeDx) > 120f) {
-                            focusManager.clearFocus()
-                            onCloseDrawer()
-                        }
-                    },
-                )
-            },
+            .nestedScroll(nestedScrollConnection),
         color = MaterialTheme.colorScheme.background,
     ) {
         Box(
@@ -144,7 +165,7 @@ fun AppDrawerSheet(
                 .imePadding(),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Top Search Bar (magnifying glass icon on the right)
+                // Top Search Bar (magnifying glass icon on the right); drag down closes drawer
                 DrawerSearchBar(
                     query = searchQuery,
                     focusRequester = searchFocusRequester,
@@ -156,6 +177,18 @@ fun AppDrawerSheet(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragStart = { headerDy = 0f },
+                                onVerticalDrag = { _, dragAmount -> headerDy += dragAmount },
+                                onDragEnd = {
+                                    if (headerDy > 90f) {
+                                        focusManager.clearFocus()
+                                        onCloseDrawer()
+                                    }
+                                },
+                            )
+                        }
                         .padding(horizontal = 20.dp)
                         .padding(top = 14.dp, bottom = 10.dp),
                 )

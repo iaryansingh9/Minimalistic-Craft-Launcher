@@ -11,10 +11,16 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
+import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
 import com.minimalistic.craftlauncher.data.model.ClockFormat
+import com.minimalistic.craftlauncher.data.model.ClockStyle
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
+import com.minimalistic.craftlauncher.data.model.GestureAction
+import com.minimalistic.craftlauncher.data.model.HabitEntry
+import com.minimalistic.craftlauncher.data.model.HomeRingMode
+import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
@@ -42,6 +48,8 @@ class DataStorePreferencesRepository(
         val FONT_SIZE_SCALE = stringPreferencesKey("font_size_scale")
         val FONT_FAMILY = stringPreferencesKey("font_family")
         val CLOCK_FORMAT = stringPreferencesKey("clock_format")
+        val CLOCK_STYLE = stringPreferencesKey("clock_style")
+        val HOME_RING_MODE = stringPreferencesKey("home_ring_mode")
         val DATE_FORMAT = stringPreferencesKey("date_format")
         val SHOW_DOCK_LABELS = booleanPreferencesKey("show_dock_labels")
         val AUTO_FOCUS_SEARCH = booleanPreferencesKey("auto_focus_search")
@@ -52,10 +60,15 @@ class DataStorePreferencesRepository(
         val ALARM_SHORTCUT = stringPreferencesKey("alarm_shortcut_pkg")
         val SWIPE_UP_ACTION = stringPreferencesKey("swipe_up_action_pkg")
         val SWIPE_DOWN_NOTIFS = booleanPreferencesKey("swipe_down_notifs")
+        val SWIPE_UP_GESTURE = stringPreferencesKey("swipe_up_gesture_v2")
+        val SWIPE_DOWN_GESTURE = stringPreferencesKey("swipe_down_gesture_v2")
+        val SWIPE_LEFT_GESTURE = stringPreferencesKey("swipe_left_gesture_v2")
+        val SWIPE_RIGHT_GESTURE = stringPreferencesKey("swipe_right_gesture_v2")
         val DOUBLE_TAP_LOCK = booleanPreferencesKey("double_tap_lock")
 
         val IN_APP_REMINDER_ACTIVE = booleanPreferencesKey("in_app_reminder_active")
         val FLOATING_PROGRESS_BAR = booleanPreferencesKey("floating_progress_bar")
+        val FLOATING_PROGRESS_BAR_ALL_APPS = booleanPreferencesKey("floating_progress_bar_all_apps")
         val MINDFUL_DELAY_ENABLED = booleanPreferencesKey("mindful_delay_enabled")
         val MINDFUL_DELAY_SECONDS = intPreferencesKey("mindful_delay_seconds")
         val REMINDER_INTERVAL_MINUTES = intPreferencesKey("reminder_interval_minutes")
@@ -75,6 +88,11 @@ class DataStorePreferencesRepository(
         val NOTIF_FILTER_ENABLED = booleanPreferencesKey("notif_filter_enabled")
         val NOTIF_ONGOING_SUMMARY = booleanPreferencesKey("notif_ongoing_summary")
         val FILTERED_NOTIF_PACKAGES = stringPreferencesKey("filtered_notif_packages")
+
+        val HABIT_RECORDS = stringPreferencesKey("habit_tracker_records")
+        val SHOW_HOME_WIDGETS = booleanPreferencesKey("show_home_widgets")
+        val ENABLED_BUILT_IN_WIDGETS = stringPreferencesKey("enabled_builtin_widgets")
+        val HOSTED_WIDGET_RECORDS = stringPreferencesKey("hosted_widget_records")
     }
 
     override val preferences: Flow<LauncherPreferences> = context.launcherDataStore.data
@@ -95,8 +113,36 @@ class DataStorePreferencesRepository(
             val fontScale = enumOrDefault(prefs[Keys.FONT_SIZE_SCALE], FontSizeScale.MEDIUM)
             val fontFamily = enumOrDefault(prefs[Keys.FONT_FAMILY], FontFamilyOption.SANS_SERIF)
             val clockFormat = enumOrDefault(prefs[Keys.CLOCK_FORMAT], ClockFormat.SYSTEM)
+            val clockStyle = enumOrDefault(prefs[Keys.CLOCK_STYLE], ClockStyle.MINIMAL_RING)
+            val homeRingMode = enumOrDefault(prefs[Keys.HOME_RING_MODE], HomeRingMode.BATTERY)
             val dateFormat = enumOrDefault(prefs[Keys.DATE_FORMAT], DateFormatStyle.FULL_ORDINAL)
             val timeOverAction = enumOrDefault(prefs[Keys.TIME_OVER_ACTION], TimeOverAction.MINDFUL_EXTENSION_DELAY)
+
+            val legacySwipeUp = prefs[Keys.SWIPE_UP_ACTION] ?: LauncherPreferences.SWIPE_UP_SEARCH
+            val defaultSwipeUp = if (legacySwipeUp != LauncherPreferences.SWIPE_UP_SEARCH && legacySwipeUp.isNotBlank()) {
+                GestureAction.launchApp(legacySwipeUp)
+            } else {
+                GestureAction.openDrawer()
+            }
+            val legacySwipeDownNotifs = prefs[Keys.SWIPE_DOWN_NOTIFS] ?: true
+            val defaultSwipeDown = if (legacySwipeDownNotifs) {
+                GestureAction.expandNotifications()
+            } else {
+                GestureAction.none()
+            }
+
+            val swipeUpGesture = prefs[Keys.SWIPE_UP_GESTURE]?.let {
+                LocalRecordsCodec.decodeGestureAction(it, defaultSwipeUp)
+            } ?: defaultSwipeUp
+            val swipeDownGesture = prefs[Keys.SWIPE_DOWN_GESTURE]?.let {
+                LocalRecordsCodec.decodeGestureAction(it, defaultSwipeDown)
+            } ?: defaultSwipeDown
+            val swipeLeftGesture = prefs[Keys.SWIPE_LEFT_GESTURE]?.let {
+                LocalRecordsCodec.decodeGestureAction(it, GestureAction.none())
+            } ?: GestureAction.none()
+            val swipeRightGesture = prefs[Keys.SWIPE_RIGHT_GESTURE]?.let {
+                LocalRecordsCodec.decodeGestureAction(it, GestureAction.none())
+            } ?: GestureAction.none()
 
             val monitored = prefs[Keys.MINDFUL_MONITORED_PACKAGES]?.let {
                 LocalRecordsCodec.decodeStringSet(it)
@@ -110,6 +156,12 @@ class DataStorePreferencesRepository(
 
             val filteredNotifPkgs = LocalRecordsCodec.decodeStringSet(prefs[Keys.FILTERED_NOTIF_PACKAGES])
 
+            val habits = LocalRecordsCodec.decodeHabits(prefs[Keys.HABIT_RECORDS])
+                ?: LauncherPreferences.defaultHabits()
+
+            val builtInWidgets = LocalRecordsCodec.decodeBuiltInWidgets(prefs[Keys.ENABLED_BUILT_IN_WIDGETS])
+            val hostedWidgets = LocalRecordsCodec.decodeHostedWidgets(prefs[Keys.HOSTED_WIDGET_RECORDS])
+
             LauncherPreferences(
                 onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
                 pinnedPackages = pinned,
@@ -120,6 +172,8 @@ class DataStorePreferencesRepository(
                 fontSizeScale = fontScale,
                 fontFamily = fontFamily,
                 clockFormat = clockFormat,
+                clockStyle = clockStyle,
+                homeRingMode = homeRingMode,
                 dateFormat = dateFormat,
                 showDockLabels = prefs[Keys.SHOW_DOCK_LABELS] ?: true,
                 autoFocusSearch = prefs[Keys.AUTO_FOCUS_SEARCH] ?: false,
@@ -128,11 +182,16 @@ class DataStorePreferencesRepository(
                 phoneShortcutPackage = prefs[Keys.PHONE_SHORTCUT] ?: LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT,
                 cameraShortcutPackage = prefs[Keys.CAMERA_SHORTCUT] ?: LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT,
                 alarmShortcutPackage = prefs[Keys.ALARM_SHORTCUT] ?: LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT,
-                swipeUpActionPackage = prefs[Keys.SWIPE_UP_ACTION] ?: LauncherPreferences.SWIPE_UP_SEARCH,
-                swipeDownNotifications = prefs[Keys.SWIPE_DOWN_NOTIFS] ?: true,
+                swipeUpActionPackage = legacySwipeUp,
+                swipeDownNotifications = legacySwipeDownNotifs,
+                swipeUpGesture = swipeUpGesture,
+                swipeDownGesture = swipeDownGesture,
+                swipeLeftGesture = swipeLeftGesture,
+                swipeRightGesture = swipeRightGesture,
                 doubleTapToLock = prefs[Keys.DOUBLE_TAP_LOCK] ?: true,
                 inAppReminderActive = prefs[Keys.IN_APP_REMINDER_ACTIVE] ?: true,
                 floatingProgressBar = prefs[Keys.FLOATING_PROGRESS_BAR] ?: true,
+                floatingProgressBarAllApps = prefs[Keys.FLOATING_PROGRESS_BAR_ALL_APPS] ?: true,
                 mindfulLaunchDelayEnabled = prefs[Keys.MINDFUL_DELAY_ENABLED] ?: true,
                 mindfulDelaySeconds = (prefs[Keys.MINDFUL_DELAY_SECONDS] ?: 7).coerceIn(3, 30),
                 reminderIntervalMinutes = (prefs[Keys.REMINDER_INTERVAL_MINUTES] ?: 15).coerceIn(1, 120),
@@ -149,6 +208,10 @@ class DataStorePreferencesRepository(
                 notificationFilterEnabled = prefs[Keys.NOTIF_FILTER_ENABLED] ?: false,
                 notificationOngoingSummary = prefs[Keys.NOTIF_ONGOING_SUMMARY] ?: true,
                 filteredNotificationPackages = filteredNotifPkgs,
+                habits = habits,
+                showHomeWidgets = prefs[Keys.SHOW_HOME_WIDGETS] ?: true,
+                enabledBuiltInWidgets = builtInWidgets,
+                hostedWidgets = hostedWidgets,
             )
         }
 
@@ -217,6 +280,14 @@ class DataStorePreferencesRepository(
         context.launcherDataStore.edit { it[Keys.CLOCK_FORMAT] = clockFormat.name }
     }
 
+    override suspend fun setClockStyle(clockStyle: ClockStyle) {
+        context.launcherDataStore.edit { it[Keys.CLOCK_STYLE] = clockStyle.name }
+    }
+
+    override suspend fun setHomeRingMode(mode: HomeRingMode) {
+        context.launcherDataStore.edit { it[Keys.HOME_RING_MODE] = mode.name }
+    }
+
     override suspend fun setDateFormat(dateFormat: DateFormatStyle) {
         context.launcherDataStore.edit { it[Keys.DATE_FORMAT] = dateFormat.name }
     }
@@ -257,6 +328,22 @@ class DataStorePreferencesRepository(
         context.launcherDataStore.edit { it[Keys.SWIPE_DOWN_NOTIFS] = enabled }
     }
 
+    override suspend fun setSwipeUpGesture(action: GestureAction) {
+        context.launcherDataStore.edit { it[Keys.SWIPE_UP_GESTURE] = LocalRecordsCodec.encodeGestureAction(action) }
+    }
+
+    override suspend fun setSwipeDownGesture(action: GestureAction) {
+        context.launcherDataStore.edit { it[Keys.SWIPE_DOWN_GESTURE] = LocalRecordsCodec.encodeGestureAction(action) }
+    }
+
+    override suspend fun setSwipeLeftGesture(action: GestureAction) {
+        context.launcherDataStore.edit { it[Keys.SWIPE_LEFT_GESTURE] = LocalRecordsCodec.encodeGestureAction(action) }
+    }
+
+    override suspend fun setSwipeRightGesture(action: GestureAction) {
+        context.launcherDataStore.edit { it[Keys.SWIPE_RIGHT_GESTURE] = LocalRecordsCodec.encodeGestureAction(action) }
+    }
+
     override suspend fun setDoubleTapToLock(enabled: Boolean) {
         context.launcherDataStore.edit { it[Keys.DOUBLE_TAP_LOCK] = enabled }
     }
@@ -267,6 +354,10 @@ class DataStorePreferencesRepository(
 
     override suspend fun setFloatingProgressBar(enabled: Boolean) {
         context.launcherDataStore.edit { it[Keys.FLOATING_PROGRESS_BAR] = enabled }
+    }
+
+    override suspend fun setFloatingProgressBarAllApps(allApps: Boolean) {
+        context.launcherDataStore.edit { it[Keys.FLOATING_PROGRESS_BAR_ALL_APPS] = allApps }
     }
 
     override suspend fun setMindfulLaunchDelayEnabled(enabled: Boolean) {
@@ -392,6 +483,93 @@ class DataStorePreferencesRepository(
             val current = LocalRecordsCodec.decodeStringSet(prefs[Keys.FILTERED_NOTIF_PACKAGES]).toMutableSet()
             if (!current.add(packageName)) current.remove(packageName)
             prefs[Keys.FILTERED_NOTIF_PACKAGES] = LocalRecordsCodec.encodeStringSet(current)
+        }
+    }
+
+    override suspend fun upsertHabit(habit: HabitEntry) {
+        context.launcherDataStore.edit { prefs ->
+            val base = (LocalRecordsCodec.decodeHabits(prefs[Keys.HABIT_RECORDS])
+                ?: LauncherPreferences.defaultHabits()).toMutableList()
+            val updated = if (habit.isPrimary) {
+                base.map { it.copy(isPrimary = false) }.toMutableList()
+            } else {
+                base
+            }
+            val idx = updated.indexOfFirst { it.id == habit.id }
+            if (idx >= 0) {
+                updated[idx] = habit
+            } else {
+                updated.add(habit.copy(isPrimary = habit.isPrimary || updated.none { it.isPrimary }))
+            }
+            prefs[Keys.HABIT_RECORDS] = LocalRecordsCodec.encodeHabits(updated)
+        }
+    }
+
+    override suspend fun toggleHabitDate(habitId: String, isoDate: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = LocalRecordsCodec.decodeHabits(prefs[Keys.HABIT_RECORDS])
+                ?: LauncherPreferences.defaultHabits()
+            val updated = current.map { habit ->
+                if (habit.id == habitId) {
+                    val dates = habit.completedDates.toMutableSet()
+                    if (!dates.add(isoDate)) dates.remove(isoDate)
+                    habit.copy(completedDates = dates)
+                } else {
+                    habit
+                }
+            }
+            prefs[Keys.HABIT_RECORDS] = LocalRecordsCodec.encodeHabits(updated)
+        }
+    }
+
+    override suspend fun setPrimaryHabit(habitId: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = LocalRecordsCodec.decodeHabits(prefs[Keys.HABIT_RECORDS])
+                ?: LauncherPreferences.defaultHabits()
+            val updated = current.map { it.copy(isPrimary = it.id == habitId) }
+            prefs[Keys.HABIT_RECORDS] = LocalRecordsCodec.encodeHabits(updated)
+        }
+    }
+
+    override suspend fun deleteHabit(habitId: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = LocalRecordsCodec.decodeHabits(prefs[Keys.HABIT_RECORDS])
+                ?: LauncherPreferences.defaultHabits()
+            val remaining = current.filterNot { it.id == habitId }
+            val normalized = if (remaining.isNotEmpty() && remaining.none { it.isPrimary }) {
+                remaining.mapIndexed { i, h -> if (i == 0) h.copy(isPrimary = true) else h }
+            } else {
+                remaining
+            }
+            prefs[Keys.HABIT_RECORDS] = LocalRecordsCodec.encodeHabits(normalized)
+        }
+    }
+
+    override suspend fun setShowHomeWidgets(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_HOME_WIDGETS] = show }
+    }
+
+    override suspend fun toggleBuiltInWidget(type: BuiltInWidgetType) {
+        context.launcherDataStore.edit { prefs ->
+            val current = LocalRecordsCodec.decodeBuiltInWidgets(prefs[Keys.ENABLED_BUILT_IN_WIDGETS]).toMutableSet()
+            if (!current.add(type)) current.remove(type)
+            prefs[Keys.ENABLED_BUILT_IN_WIDGETS] = LocalRecordsCodec.encodeBuiltInWidgets(current)
+        }
+    }
+
+    override suspend fun addHostedWidget(widget: HostedWidgetRecord) {
+        context.launcherDataStore.edit { prefs ->
+            val current = LocalRecordsCodec.decodeHostedWidgets(prefs[Keys.HOSTED_WIDGET_RECORDS])
+                .filterNot { it.appWidgetId == widget.appWidgetId } + widget
+            prefs[Keys.HOSTED_WIDGET_RECORDS] = LocalRecordsCodec.encodeHostedWidgets(current)
+        }
+    }
+
+    override suspend fun removeHostedWidget(appWidgetId: Int) {
+        context.launcherDataStore.edit { prefs ->
+            val updated = LocalRecordsCodec.decodeHostedWidgets(prefs[Keys.HOSTED_WIDGET_RECORDS])
+                .filterNot { it.appWidgetId == appWidgetId }
+            prefs[Keys.HOSTED_WIDGET_RECORDS] = LocalRecordsCodec.encodeHostedWidgets(updated)
         }
     }
 

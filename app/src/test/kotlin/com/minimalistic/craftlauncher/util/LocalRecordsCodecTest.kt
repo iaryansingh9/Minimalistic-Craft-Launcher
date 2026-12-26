@@ -2,6 +2,10 @@ package com.minimalistic.craftlauncher.util
 
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
+import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
+import com.minimalistic.craftlauncher.data.model.GestureAction
+import com.minimalistic.craftlauncher.data.model.HabitEntry
+import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -55,5 +59,54 @@ class LocalRecordsCodecTest {
         val original = setOf("com.b", "com.a", "com.b")
         val decoded = LocalRecordsCodec.decodeStringSet(LocalRecordsCodec.encodeStringSet(original))
         assertEquals(setOf("com.a", "com.b"), decoded)
+    }
+
+    @Test
+    fun gestureActionsAndHabitsAndWidgets_roundTripCleanly() {
+        val launch = GestureAction.launchApp("com.example.notes")
+        val decodedLaunch = LocalRecordsCodec.decodeGestureAction(
+            LocalRecordsCodec.encodeGestureAction(launch),
+            GestureAction.none(),
+        )
+        assertEquals(launch, decodedLaunch)
+
+        val aiAction = GestureAction.openAiAssistant()
+        assertEquals(
+            aiAction,
+            LocalRecordsCodec.decodeGestureAction(
+                LocalRecordsCodec.encodeGestureAction(aiAction),
+                GestureAction.none(),
+            ),
+        )
+
+        val habits = listOf(
+            HabitEntry(
+                id = "detox30",
+                title = "No Sugar | 30 Days",
+                targetDays = 30,
+                completedDates = setOf("2026-12-24", "2026-12-25"),
+                isPrimary = true,
+            ),
+        )
+        assertEquals(habits, LocalRecordsCodec.decodeHabits(LocalRecordsCodec.encodeHabits(habits)))
+
+        val builtIn = setOf(BuiltInWidgetType.HABIT_COUNTDOWN, BuiltInWidgetType.BATTERY_AND_DAY)
+        assertEquals(
+            builtIn,
+            LocalRecordsCodec.decodeBuiltInWidgets(LocalRecordsCodec.encodeBuiltInWidgets(builtIn)),
+        )
+
+        val hosted = listOf(
+            HostedWidgetRecord(
+                appWidgetId = 42,
+                providerPackage = "com.example.calendar",
+                providerClass = "com.example.calendar.MonthWidget",
+                label = "Calendar",
+            ),
+        )
+        assertEquals(
+            hosted,
+            LocalRecordsCodec.decodeHostedWidgets(LocalRecordsCodec.encodeHostedWidgets(hosted)),
+        )
     }
 }

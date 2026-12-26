@@ -61,10 +61,13 @@ fun MindfulDelayScreen(
     preferences: LauncherPreferences,
     installedApps: List<AppInfo>,
     isPrecisionModeActive: Boolean,
+    hasOverlayPermission: Boolean,
     onBack: () -> Unit,
     onOpenPrecisionSettings: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
     onInAppReminderChange: (Boolean) -> Unit,
     onFloatingProgressBarChange: (Boolean) -> Unit,
+    onFloatingProgressBarAllAppsChange: (Boolean) -> Unit,
     onMindfulDelayEnabledChange: (Boolean) -> Unit,
     onMindfulDelaySecondsChange: (Int) -> Unit,
     onReminderIntervalChange: (Int) -> Unit,
@@ -94,11 +97,53 @@ fun MindfulDelayScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (!hasOverlayPermission) {
+                item {
+                    MinimalSectionCard(
+                        borderColor = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onOpenOverlaySettings),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Overlay permission required",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Enable Display Over Other Apps so the floating progress bar and delay dialog can appear inside apps.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            ) {
+                                Text(
+                                    text = "ALLOW",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.background,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 MinimalSectionCard {
                     MinimalSwitchRow(
                         title = "In-app time reminder active",
-                        subtitle = "Track session length inside monitored apps",
+                        subtitle = "Track session length inside apps",
                         checked = preferences.inAppReminderActive,
                         onCheckedChange = onInAppReminderChange,
                     )
@@ -156,10 +201,20 @@ fun MindfulDelayScreen(
 
                     MinimalSwitchRow(
                         title = "Floating progress bar",
-                        subtitle = "Slim white bar at top edge during active sessions",
+                        subtitle = "Top pill bar with elapsed timer & progress inside apps",
                         checked = preferences.floatingProgressBar,
                         onCheckedChange = onFloatingProgressBarChange,
                     )
+
+                    if (preferences.floatingProgressBar) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        MinimalSwitchRow(
+                            title = "Show floating bar in all apps",
+                            subtitle = "Show top progress HUD across every downloaded app (off = selected apps only)",
+                            checked = preferences.floatingProgressBarAllApps,
+                            onCheckedChange = onFloatingProgressBarAllAppsChange,
+                        )
+                    }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 

@@ -16,6 +16,8 @@ enum class LauncherSubScreen {
     SHORT_VIDEOS,
     SCREEN_TIME,
     NOTIFICATION_FILTER,
+    HABIT_TRACKER,
+    WIDGETS_MANAGER,
 }
 
 data class LauncherUiState(

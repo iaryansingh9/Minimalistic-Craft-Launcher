@@ -105,8 +105,11 @@ class LauncherUtilsTest {
             locale = Locale.US,
         )
         assertEquals("11:47", clock.timeText)
+        assertEquals("11", clock.hoursText)
+        assertEquals("47", clock.minutesText)
         assertNull(clock.periodText)
         assertEquals("Saturday, 26th December", clock.dateText)
+        assertEquals("12h 13m left", clock.dayRemainingText)
 
         assertEquals("1st", LauncherUtils.dayOrdinal(1))
         assertEquals("2nd", LauncherUtils.dayOrdinal(2))
@@ -159,11 +162,12 @@ class LauncherUtilsTest {
     }
 
     @Test
-    fun formatDurations_rendersHoursAndDaysCleanly() {
+    fun formatDurations_rendersHoursDaysAndElapsedMmSsCleanly() {
         assertEquals("4h", LauncherUtils.formatBlockDurationLabel(4))
         assertEquals("7d", LauncherUtils.formatBlockDurationLabel(168))
         assertEquals("30d", LauncherUtils.formatBlockDurationLabel(720))
         assertEquals("2h 15m", LauncherUtils.formatDurationShort((2 * 60 + 15) * 60_000L))
+        assertEquals("1:05", LauncherUtils.formatElapsedMmSs(65_000L))
     }
 
     private fun app(

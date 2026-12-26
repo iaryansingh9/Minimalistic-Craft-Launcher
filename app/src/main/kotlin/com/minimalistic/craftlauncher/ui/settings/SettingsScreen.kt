@@ -2,7 +2,6 @@ package com.minimalistic.craftlauncher.ui.settings
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -31,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,9 +47,13 @@ import androidx.compose.ui.unit.dp
 import com.minimalistic.craftlauncher.R
 import com.minimalistic.craftlauncher.data.model.AppInfo
 import com.minimalistic.craftlauncher.data.model.ClockFormat
+import com.minimalistic.craftlauncher.data.model.ClockStyle
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
+import com.minimalistic.craftlauncher.data.model.GestureAction
+import com.minimalistic.craftlauncher.data.model.GestureActionType
+import com.minimalistic.craftlauncher.data.model.HomeRingMode
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.PermissionStatus
 import com.minimalistic.craftlauncher.data.model.ThemeMode
@@ -65,13 +66,18 @@ private enum class SettingsDialogType {
     PHONE_SHORTCUT,
     CAMERA_SHORTCUT,
     ALARM_SHORTCUT,
+    CLOCK_STYLE,
+    HOME_RING_MODE,
     TIME_FORMAT,
     DATE_FORMAT,
     HIDDEN_APPS,
     COLOR_THEME,
     FONT_SIZE,
     FONT_FAMILY,
-    SWIPE_UP_CHOOSER,
+    SWIPE_UP_GESTURE,
+    SWIPE_DOWN_GESTURE,
+    SWIPE_LEFT_GESTURE,
+    SWIPE_RIGHT_GESTURE,
     ABOUT,
     RESET,
 }
@@ -88,6 +94,8 @@ fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onFontSizeChange: (FontSizeScale) -> Unit,
     onFontFamilyChange: (FontFamilyOption) -> Unit,
+    onClockStyleChange: (ClockStyle) -> Unit,
+    onHomeRingModeChange: (HomeRingMode) -> Unit,
     onClockFormatChange: (ClockFormat) -> Unit,
     onDateFormatChange: (DateFormatStyle) -> Unit,
     onChargingAnimationChange: (Boolean) -> Unit,
@@ -97,9 +105,12 @@ fun SettingsScreen(
     onPhoneShortcutChange: (String) -> Unit,
     onCameraShortcutChange: (String) -> Unit,
     onAlarmShortcutChange: (String) -> Unit,
-    onSwipeUpActionChange: (String) -> Unit,
-    onSwipeDownNotificationsChange: (Boolean) -> Unit,
+    onSwipeUpGestureChange: (GestureAction) -> Unit,
+    onSwipeDownGestureChange: (GestureAction) -> Unit,
+    onSwipeLeftGestureChange: (GestureAction) -> Unit,
+    onSwipeRightGestureChange: (GestureAction) -> Unit,
     onDoubleTapLockChange: (Boolean) -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
     onExitLauncher: () -> Unit,
     onOpenDeviceSettings: () -> Unit,
     onOpenWallpaperPicker: () -> Unit,
@@ -123,6 +134,17 @@ fun SettingsScreen(
             LauncherPreferences.SWIPE_UP_SEARCH -> "App Search"
             else -> appNameLookup[pkg] ?: defaultLabel
         }
+    }
+
+    fun resolveGestureLabel(action: GestureAction): String {
+        return when (action.type) {
+            GestureActionType.LAUNCH_APP -> appNameLookup[action.packageName] ?: "App"
+            else -> action.type.label
+        }
+    }
+
+    val primaryHabit = remember(preferences.habits) {
+        preferences.habits.firstOrNull { it.isPrimary } ?: preferences.habits.firstOrNull()
     }
 
     Column(
@@ -174,6 +196,24 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsNavRow(
+                        iconRes = R.drawable.ic_habit,
+                        title = "Habit tracker & countdown ring",
+                        subtitle = if (primaryHabit != null) {
+                            "${primaryHabit.title} · ${primaryHabit.remainingDays()}d remaining"
+                        } else {
+                            "Track daily goals with countdown ring"
+                        },
+                        onClick = { onNavigateSubScreen(LauncherSubScreen.HABIT_TRACKER) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavRow(
+                        iconRes = R.drawable.ic_widgets,
+                        title = "Home widgets & live cards",
+                        subtitle = "${preferences.enabledBuiltInWidgets.size} Craft · ${preferences.hostedWidgets.size} Android widget(s)",
+                        onClick = { onNavigateSubScreen(LauncherSubScreen.WIDGETS_MANAGER) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavRow(
                         iconRes = R.drawable.ic_notifications,
                         title = "Notification filter",
                         subtitle = if (preferences.notificationFilterEnabled) {
@@ -186,7 +226,11 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MinimalSwitchRow(
                         title = "Monochrome mode",
-                        subtitle = "Render launcher interface in distraction-free grayscale",
+                        subtitle = if (preferences.monochromeMode) {
+                            "Grayscale active across launcher UI, charts & widgets"
+                        } else {
+                            "Render launcher UI, charts & widgets in grayscale"
+                        },
                         checked = preferences.monochromeMode,
                         onCheckedChange = onMonochromeChange,
                     )
@@ -230,21 +274,15 @@ fun SettingsScreen(
                     onToggle = { homeExpanded = !homeExpanded },
                 ) {
                     SettingsValueRow(
-                        title = "Phone dialer shortcut",
-                        value = resolveShortcutLabel(preferences.phoneShortcutPackage),
-                        onClick = { activeDialog = SettingsDialogType.PHONE_SHORTCUT },
+                        title = "Clock style",
+                        value = preferences.clockStyle.label,
+                        onClick = { activeDialog = SettingsDialogType.CLOCK_STYLE },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsValueRow(
-                        title = "Camera shortcut",
-                        value = resolveShortcutLabel(preferences.cameraShortcutPackage),
-                        onClick = { activeDialog = SettingsDialogType.CAMERA_SHORTCUT },
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsValueRow(
-                        title = "Alarm clock shortcut",
-                        value = resolveShortcutLabel(preferences.alarmShortcutPackage),
-                        onClick = { activeDialog = SettingsDialogType.ALARM_SHORTCUT },
+                        title = "Clock ring indicator",
+                        value = preferences.homeRingMode.label,
+                        onClick = { activeDialog = SettingsDialogType.HOME_RING_MODE },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsValueRow(
@@ -271,9 +309,33 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MinimalSwitchRow(
                         title = "Charging animation",
-                        subtitle = "Animate clock arc while charging",
+                        subtitle = "Show live charging orbit on clock ring while plugged in",
                         checked = preferences.showChargingAnimation,
                         onCheckedChange = onChargingAnimationChange,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Home widgets",
+                        value = "${preferences.enabledBuiltInWidgets.size + preferences.hostedWidgets.size} active",
+                        onClick = { onNavigateSubScreen(LauncherSubScreen.WIDGETS_MANAGER) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Phone dialer shortcut",
+                        value = resolveShortcutLabel(preferences.phoneShortcutPackage),
+                        onClick = { activeDialog = SettingsDialogType.PHONE_SHORTCUT },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Camera shortcut",
+                        value = resolveShortcutLabel(preferences.cameraShortcutPackage),
+                        onClick = { activeDialog = SettingsDialogType.CAMERA_SHORTCUT },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Alarm clock shortcut",
+                        value = resolveShortcutLabel(preferences.alarmShortcutPackage),
+                        onClick = { activeDialog = SettingsDialogType.ALARM_SHORTCUT },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsValueRow(
@@ -330,10 +392,16 @@ fun SettingsScreen(
                             if (enabled) onOpenWallpaperPicker()
                         },
                     )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Phone-wide grayscale (System)",
+                        value = "Color correction settings",
+                        onClick = onOpenAccessibilitySettings,
+                    )
                 }
             }
 
-            // Expandable "Gestures"
+            // Expandable "Gestures" (4-way independent customization + Double-tap lock)
             item {
                 ExpandableSettingsSection(
                     title = "Gestures",
@@ -341,16 +409,27 @@ fun SettingsScreen(
                     onToggle = { gesturesExpanded = !gesturesExpanded },
                 ) {
                     SettingsValueRow(
-                        title = "Swipe up app chooser",
-                        value = resolveShortcutLabel(preferences.swipeUpActionPackage, "App Search"),
-                        onClick = { activeDialog = SettingsDialogType.SWIPE_UP_CHOOSER },
+                        title = "Swipe up",
+                        value = resolveGestureLabel(preferences.swipeUpGesture),
+                        onClick = { activeDialog = SettingsDialogType.SWIPE_UP_GESTURE },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MinimalSwitchRow(
-                        title = "Swipe down for notifications",
-                        subtitle = "Pull down on Home Screen to expand notifications",
-                        checked = preferences.swipeDownNotifications,
-                        onCheckedChange = onSwipeDownNotificationsChange,
+                    SettingsValueRow(
+                        title = "Swipe down",
+                        value = resolveGestureLabel(preferences.swipeDownGesture),
+                        onClick = { activeDialog = SettingsDialogType.SWIPE_DOWN_GESTURE },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Swipe left",
+                        value = resolveGestureLabel(preferences.swipeLeftGesture),
+                        onClick = { activeDialog = SettingsDialogType.SWIPE_LEFT_GESTURE },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Swipe right",
+                        value = resolveGestureLabel(preferences.swipeRightGesture),
+                        onClick = { activeDialog = SettingsDialogType.SWIPE_RIGHT_GESTURE },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MinimalSwitchRow(
@@ -411,19 +490,28 @@ fun SettingsScreen(
         onPhoneShortcutChange = onPhoneShortcutChange,
         onCameraShortcutChange = onCameraShortcutChange,
         onAlarmShortcutChange = onAlarmShortcutChange,
+        onClockStyleChange = onClockStyleChange,
+        onHomeRingModeChange = onHomeRingModeChange,
         onClockFormatChange = onClockFormatChange,
         onDateFormatChange = onDateFormatChange,
         onToggleHiddenApp = onToggleHiddenApp,
         onThemeModeChange = onThemeModeChange,
         onFontSizeChange = onFontSizeChange,
         onFontFamilyChange = onFontFamilyChange,
-        onSwipeUpActionChange = onSwipeUpActionChange,
+        onSwipeUpGestureChange = onSwipeUpGestureChange,
+        onSwipeDownGestureChange = onSwipeDownGestureChange,
+        onSwipeLeftGestureChange = onSwipeLeftGestureChange,
+        onSwipeRightGestureChange = onSwipeRightGestureChange,
         onResetPreferences = onResetPreferences,
     )
 }
 
 private fun LauncherPreferences.monitoredCountText(): String =
-    "${mindfulMonitoredPackages.size} apps"
+    if (floatingProgressBar && floatingProgressBarAllApps) {
+        "${mindfulMonitoredPackages.size} delay · All apps bar"
+    } else {
+        "${mindfulMonitoredPackages.size} apps"
+    }
 
 @Composable
 private fun ExpandableSettingsSection(
@@ -553,16 +641,43 @@ private fun SettingsDialogs(
     onPhoneShortcutChange: (String) -> Unit,
     onCameraShortcutChange: (String) -> Unit,
     onAlarmShortcutChange: (String) -> Unit,
+    onClockStyleChange: (ClockStyle) -> Unit,
+    onHomeRingModeChange: (HomeRingMode) -> Unit,
     onClockFormatChange: (ClockFormat) -> Unit,
     onDateFormatChange: (DateFormatStyle) -> Unit,
     onToggleHiddenApp: (String) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onFontSizeChange: (FontSizeScale) -> Unit,
     onFontFamilyChange: (FontFamilyOption) -> Unit,
-    onSwipeUpActionChange: (String) -> Unit,
+    onSwipeUpGestureChange: (GestureAction) -> Unit,
+    onSwipeDownGestureChange: (GestureAction) -> Unit,
+    onSwipeLeftGestureChange: (GestureAction) -> Unit,
+    onSwipeRightGestureChange: (GestureAction) -> Unit,
     onResetPreferences: () -> Unit,
 ) {
     when (dialogType) {
+        SettingsDialogType.CLOCK_STYLE -> SingleChoiceDialog(
+            title = "Home clock style",
+            options = ClockStyle.entries.map { it to it.label },
+            selected = preferences.clockStyle,
+            onSelect = {
+                onClockStyleChange(it)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+
+        SettingsDialogType.HOME_RING_MODE -> SingleChoiceDialog(
+            title = "Clock ring indicator",
+            options = HomeRingMode.entries.map { it to "${it.label} — ${it.subtitle}" },
+            selected = preferences.homeRingMode,
+            onSelect = {
+                onHomeRingModeChange(it)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+
         SettingsDialogType.TIME_FORMAT -> SingleChoiceDialog(
             title = "Time format",
             options = listOf(
@@ -678,15 +793,45 @@ private fun SettingsDialogs(
             onDismiss = onDismiss,
         )
 
-        SettingsDialogType.SWIPE_UP_CHOOSER -> AppShortcutChooserDialog(
+        SettingsDialogType.SWIPE_UP_GESTURE -> GestureActionChooserDialog(
             title = "Swipe up action",
-            specialOptions = listOf(
-                LauncherPreferences.SWIPE_UP_SEARCH to "App Search (Open Drawer + Keyboard)",
-            ),
+            selected = preferences.swipeUpGesture,
             installedApps = installedApps,
-            selected = preferences.swipeUpActionPackage,
             onSelect = {
-                onSwipeUpActionChange(it)
+                onSwipeUpGestureChange(it)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+
+        SettingsDialogType.SWIPE_DOWN_GESTURE -> GestureActionChooserDialog(
+            title = "Swipe down action",
+            selected = preferences.swipeDownGesture,
+            installedApps = installedApps,
+            onSelect = {
+                onSwipeDownGestureChange(it)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+
+        SettingsDialogType.SWIPE_LEFT_GESTURE -> GestureActionChooserDialog(
+            title = "Swipe left action",
+            selected = preferences.swipeLeftGesture,
+            installedApps = installedApps,
+            onSelect = {
+                onSwipeLeftGestureChange(it)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+
+        SettingsDialogType.SWIPE_RIGHT_GESTURE -> GestureActionChooserDialog(
+            title = "Swipe right action",
+            selected = preferences.swipeRightGesture,
+            installedApps = installedApps,
+            onSelect = {
+                onSwipeRightGestureChange(it)
                 onDismiss()
             },
             onDismiss = onDismiss,
@@ -761,7 +906,7 @@ private fun SettingsDialogs(
             title = { Text("Reset Preferences?", color = MaterialTheme.colorScheme.onBackground) },
             text = {
                 Text(
-                    text = "This restores all launcher settings, pins, schedules, and filters stored locally on this device.",
+                    text = "This restores all launcher settings, pins, schedules, habits, widgets, and filters stored locally on this device.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
@@ -784,6 +929,103 @@ private fun SettingsDialogs(
 
         null -> Unit
     }
+}
+
+@Composable
+private fun GestureActionChooserDialog(
+    title: String,
+    selected: GestureAction,
+    installedApps: List<AppInfo>,
+    onSelect: (GestureAction) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val presetTypes = listOf(
+        GestureActionType.OPEN_DRAWER,
+        GestureActionType.OPEN_SEARCH,
+        GestureActionType.OPEN_WIDGETS,
+        GestureActionType.EXPAND_NOTIFICATIONS,
+        GestureActionType.OPEN_AI_ASSISTANT,
+        GestureActionType.COMPLETE_HABIT,
+        GestureActionType.NONE,
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        title = { Text(title, color = MaterialTheme.colorScheme.onBackground) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(360.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                presetTypes.forEach { actionType ->
+                    val isSelected = selected.type == actionType
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(GestureAction(type = actionType)) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = { onSelect(GestureAction(type = actionType)) },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = MaterialTheme.colorScheme.onBackground,
+                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = actionType.label,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    text = "OR OPEN ANY APP",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
+                )
+                installedApps.forEach { app ->
+                    val isSelected = selected.type == GestureActionType.LAUNCH_APP &&
+                        selected.packageName == app.packageName
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(GestureAction.launchApp(app.packageName)) }
+                            .padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = { onSelect(GestureAction.launchApp(app.packageName)) },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = MaterialTheme.colorScheme.onBackground,
+                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = app.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CLOSE", color = MaterialTheme.colorScheme.onBackground)
+            }
+        },
+    )
 }
 
 @Composable
@@ -823,7 +1065,7 @@ private fun <T> SingleChoiceDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                     }

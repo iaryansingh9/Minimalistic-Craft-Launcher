@@ -2,6 +2,11 @@ package com.minimalistic.craftlauncher.util
 
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
+import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
+import com.minimalistic.craftlauncher.data.model.GestureAction
+import com.minimalistic.craftlauncher.data.model.GestureActionType
+import com.minimalistic.craftlauncher.data.model.HabitEntry
+import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -31,6 +36,32 @@ object LocalRecordsCodec {
             .map { dec(it.trim()) }
             .filter { it.isNotEmpty() }
             .toSet()
+    }
+
+    fun encodeBuiltInWidgets(widgets: Set<BuiltInWidgetType>): String =
+        widgets.map { it.name }.sorted().joinToString(LIST_SEP)
+
+    fun decodeBuiltInWidgets(raw: String?): Set<BuiltInWidgetType> {
+        if (raw.isNullOrBlank()) return emptySet()
+        return raw.split(LIST_SEP)
+            .mapNotNull { token ->
+                runCatching { BuiltInWidgetType.valueOf(token.trim()) }.getOrNull()
+            }
+            .toSet()
+    }
+
+    fun encodeGestureAction(action: GestureAction): String {
+        val pkg = action.packageName.orEmpty()
+        return "${action.type.name}$FIELD_SEP${enc(pkg)}"
+    }
+
+    fun decodeGestureAction(raw: String?, defaultAction: GestureAction): GestureAction {
+        if (raw.isNullOrBlank()) return defaultAction
+        val parts = raw.split(FIELD_SEP)
+        val type = runCatching { GestureActionType.valueOf(parts[0].trim()) }.getOrNull()
+            ?: return defaultAction
+        val pkg = if (parts.size >= 2) dec(parts[1]).takeIf { it.isNotBlank() } else null
+        return GestureAction(type = type, packageName = pkg)
     }
 
     fun encodeBlockedApps(entries: List<BlockedAppEntry>): String =
@@ -108,6 +139,75 @@ object LocalRecordsCodec {
                     daysOfWeek = days,
                     packageNames = pkgs,
                     enabled = enabled,
+                )
+            }
+    }
+
+    fun encodeHabits(habits: List<HabitEntry>): String =
+        habits.joinToString(RECORD_SEP) { h ->
+            val dates = h.completedDates.filter { it.isNotBlank() }.sorted().joinToString(LIST_SEP) { enc(it) }
+            listOf(
+                enc(h.id),
+                enc(h.title),
+                h.targetDays.coerceAtLeast(1).toString(),
+                dates,
+                h.isPrimary.toString(),
+            ).joinToString(FIELD_SEP)
+        }
+
+    fun decodeHabits(raw: String?): List<HabitEntry>? {
+        if (raw == null) return null
+        if (raw.isBlank()) return emptyList()
+        return raw.split(RECORD_SEP)
+            .mapNotNull { line ->
+                val parts = line.split(FIELD_SEP)
+                if (parts.size < 5) return@mapNotNull null
+                val id = dec(parts[0])
+                val title = dec(parts[1])
+                val targetDays = parts[2].toIntOrNull()?.coerceAtLeast(1) ?: return@mapNotNull null
+                val dates = parts[3]
+                    .split(LIST_SEP)
+                    .map { dec(it.trim()) }
+                    .filter { it.isNotEmpty() }
+                    .toSet()
+                val isPrimary = parts[4].toBooleanStrictOrNull() ?: false
+                if (id.isBlank() || title.isBlank()) return@mapNotNull null
+                HabitEntry(
+                    id = id,
+                    title = title,
+                    targetDays = targetDays,
+                    completedDates = dates,
+                    isPrimary = isPrimary,
+                )
+            }
+    }
+
+    fun encodeHostedWidgets(widgets: List<HostedWidgetRecord>): String =
+        widgets.joinToString(RECORD_SEP) { w ->
+            listOf(
+                w.appWidgetId.toString(),
+                enc(w.providerPackage),
+                enc(w.providerClass),
+                enc(w.label),
+            ).joinToString(FIELD_SEP)
+        }
+
+    fun decodeHostedWidgets(raw: String?): List<HostedWidgetRecord> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(RECORD_SEP)
+            .mapNotNull { line ->
+                val parts = line.split(FIELD_SEP)
+                if (parts.size < 4) return@mapNotNull null
+                val id = parts[0].toIntOrNull() ?: return@mapNotNull null
+                val pkg = dec(parts[1])
+                val cls = dec(parts[2])
+                val label = dec(parts[3])
+                if (pkg.isBlank() || cls.isBlank()) return@mapNotNull null
+                HostedWidgetRecord(
+                    appWidgetId = id,
+                    providerPackage = pkg,
+                    providerClass = cls,
+                    label = label.ifBlank { pkg },
                 )
             }
     }

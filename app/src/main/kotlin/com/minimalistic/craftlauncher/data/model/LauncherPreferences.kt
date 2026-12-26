@@ -47,6 +47,8 @@ data class LauncherPreferences(
     val fontSizeScale: FontSizeScale = FontSizeScale.MEDIUM,
     val fontFamily: FontFamilyOption = FontFamilyOption.SANS_SERIF,
     val clockFormat: ClockFormat = ClockFormat.SYSTEM,
+    val clockStyle: ClockStyle = ClockStyle.MINIMAL_RING,
+    val homeRingMode: HomeRingMode = HomeRingMode.BATTERY,
     val dateFormat: DateFormatStyle = DateFormatStyle.FULL_ORDINAL,
     val showDockLabels: Boolean = true,
     val autoFocusSearch: Boolean = false,
@@ -57,10 +59,15 @@ data class LauncherPreferences(
     val alarmShortcutPackage: String = SHORTCUT_SYSTEM_DEFAULT,
     val swipeUpActionPackage: String = SWIPE_UP_SEARCH,
     val swipeDownNotifications: Boolean = true,
+    val swipeUpGesture: GestureAction = GestureAction.openDrawer(),
+    val swipeDownGesture: GestureAction = GestureAction.expandNotifications(),
+    val swipeLeftGesture: GestureAction = GestureAction.none(),
+    val swipeRightGesture: GestureAction = GestureAction.none(),
     val doubleTapToLock: Boolean = true,
     // Mindful Launch Delay & In-App Time Reminder
     val inAppReminderActive: Boolean = true,
     val floatingProgressBar: Boolean = true,
+    val floatingProgressBarAllApps: Boolean = true,
     val mindfulLaunchDelayEnabled: Boolean = true,
     val mindfulDelaySeconds: Int = 7,
     val reminderIntervalMinutes: Int = 15,
@@ -80,6 +87,11 @@ data class LauncherPreferences(
     val notificationFilterEnabled: Boolean = false,
     val notificationOngoingSummary: Boolean = true,
     val filteredNotificationPackages: Set<String> = emptySet(),
+    // Habit Tracker & Home Widgets
+    val habits: List<HabitEntry> = defaultHabits(),
+    val showHomeWidgets: Boolean = true,
+    val enabledBuiltInWidgets: Set<BuiltInWidgetType> = emptySet(),
+    val hostedWidgets: List<HostedWidgetRecord> = emptyList(),
 ) {
     companion object {
         const val MIN_GRID_COLUMNS = 3
@@ -116,6 +128,16 @@ data class LauncherPreferences(
                 daysOfWeek = setOf(1, 2, 3, 4, 5, 6, 7),
                 packageNames = setOf("com.instagram.android", "com.google.android.youtube", "com.facebook.katana"),
                 enabled = false,
+            ),
+        )
+
+        fun defaultHabits(): List<HabitEntry> = listOf(
+            HabitEntry(
+                id = "digital_detox_30",
+                title = "30-Day Digital Detox",
+                targetDays = 30,
+                completedDates = emptySet(),
+                isPrimary = true,
             ),
         )
     }

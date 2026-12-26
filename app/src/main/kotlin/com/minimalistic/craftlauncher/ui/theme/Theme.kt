@@ -100,13 +100,14 @@ private val LightPaperColorScheme = lightColorScheme(
 @Composable
 fun MinimalisticCraftLauncherTheme(
     themeMode: ThemeMode = ThemeMode.OLED_BLACK,
+    monochromeMode: Boolean = false,
     fontSizeScale: FontSizeScale = FontSizeScale.MEDIUM,
     fontFamily: FontFamilyOption = FontFamilyOption.SANS_SERIF,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
     val useLightBars: Boolean
-    val colorScheme = when (themeMode) {
+    val baseColorScheme = when (themeMode) {
         ThemeMode.OLED_BLACK -> {
             useLightBars = false
             OledBlackColorScheme
@@ -129,6 +130,7 @@ fun MinimalisticCraftLauncherTheme(
             }
         }
     }
+    val colorScheme = if (monochromeMode) baseColorScheme.toMonochrome() else baseColorScheme
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -148,3 +150,37 @@ fun MinimalisticCraftLauncherTheme(
         content = content,
     )
 }
+
+private fun androidx.compose.ui.graphics.Color.toGrayscale(): androidx.compose.ui.graphics.Color {
+    val luma = (0.299f * red + 0.587f * green + 0.114f * blue).coerceIn(0f, 1f)
+    return androidx.compose.ui.graphics.Color(red = luma, green = luma, blue = luma, alpha = alpha)
+}
+
+private fun androidx.compose.material3.ColorScheme.toMonochrome(): androidx.compose.material3.ColorScheme =
+    copy(
+        primary = primary.toGrayscale(),
+        onPrimary = onPrimary.toGrayscale(),
+        primaryContainer = primaryContainer.toGrayscale(),
+        onPrimaryContainer = onPrimaryContainer.toGrayscale(),
+        secondary = secondary.toGrayscale(),
+        onSecondary = onSecondary.toGrayscale(),
+        secondaryContainer = secondaryContainer.toGrayscale(),
+        onSecondaryContainer = onSecondaryContainer.toGrayscale(),
+        error = error.toGrayscale(),
+        onError = onError.toGrayscale(),
+        errorContainer = errorContainer.toGrayscale(),
+        onErrorContainer = onErrorContainer.toGrayscale(),
+        background = background.toGrayscale(),
+        onBackground = onBackground.toGrayscale(),
+        surface = surface.toGrayscale(),
+        onSurface = onSurface.toGrayscale(),
+        surfaceVariant = surfaceVariant.toGrayscale(),
+        onSurfaceVariant = onSurfaceVariant.toGrayscale(),
+        outline = outline.toGrayscale(),
+        outlineVariant = outlineVariant.toGrayscale(),
+        surfaceContainerLowest = surfaceContainerLowest.toGrayscale(),
+        surfaceContainerLow = surfaceContainerLow.toGrayscale(),
+        surfaceContainer = surfaceContainer.toGrayscale(),
+        surfaceContainerHigh = surfaceContainerHigh.toGrayscale(),
+        surfaceContainerHighest = surfaceContainerHighest.toGrayscale(),
+    )

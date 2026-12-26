@@ -33,6 +33,8 @@ interface AppsRepository {
 
     fun openCameraApp(customPackage: String? = null): Boolean
 
+    fun openAiAssistant(): Boolean
+
     fun expandNotificationsPanel(): Boolean
 
     fun openDeviceSettings(): Boolean

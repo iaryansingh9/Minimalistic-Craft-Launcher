@@ -31,8 +31,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,15 +62,21 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.minimalistic.craftlauncher.R
 import com.minimalistic.craftlauncher.data.model.AppInfo
-import com.minimalistic.craftlauncher.data.model.ClockFormat
-import com.minimalistic.craftlauncher.data.model.DateFormatStyle
+import com.minimalistic.craftlauncher.data.model.ClockStyle
+import com.minimalistic.craftlauncher.data.model.HomeRingMode
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
+import com.minimalistic.craftlauncher.data.model.UsageAnalyticsSummary
+import com.minimalistic.craftlauncher.ui.widgets.CraftBuiltInWidgetCard
+import com.minimalistic.craftlauncher.ui.widgets.HostedAndroidWidgetCard
+import com.minimalistic.craftlauncher.util.AppWidgetHostManager
 import com.minimalistic.craftlauncher.util.LauncherUtils
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
@@ -77,17 +86,21 @@ import kotlin.math.abs
 @Composable
 fun HomeScreen(
     pinnedApps: List<AppInfo>,
-    clockFormat: ClockFormat,
-    dateFormat: DateFormatStyle,
-    showChargingAnimation: Boolean,
-    phoneShortcutPackage: String,
-    cameraShortcutPackage: String,
+    preferences: LauncherPreferences,
+    usageSummary: UsageAnalyticsSummary,
+    widgetHostManager: AppWidgetHostManager,
     isDefaultLauncher: Boolean,
     onOpenDrawer: () -> Unit,
     onSwipeUpGesture: () -> Unit,
     onSwipeDownGesture: () -> Unit,
+    onSwipeLeftGesture: () -> Unit,
+    onSwipeRightGesture: () -> Unit,
     onDoubleTapHome: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenHabits: () -> Unit,
+    onOpenBlockNow: () -> Unit,
+    onCycleRingMode: () -> Unit,
+    onTogglePrimaryHabitToday: () -> Unit,
     onSetDefaultLauncher: () -> Unit,
     onAppClick: (AppInfo) -> Unit,
     onAppLongPress: (AppInfo) -> Unit,
@@ -95,38 +108,57 @@ fun HomeScreen(
     onCalendarClick: () -> Unit,
     onDialerClick: () -> Unit,
     onCameraClick: () -> Unit,
+    onBatteryPercentChanged: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var currentDateTime by remember { mutableStateOf(LocalDateTime.now()) }
     var isCharging by remember { mutableStateOf(false) }
+    var batteryPercent by remember { mutableIntStateOf(100) }
 
-    LaunchedEffect(Unit) {
+    val tickSeconds = preferences.clockStyle == ClockStyle.ARC_SECONDS
+    LaunchedEffect(tickSeconds) {
         while (true) {
             val now = LocalDateTime.now()
-            if (now.minute != currentDateTime.minute ||
-                now.hour != currentDateTime.hour ||
-                now.dayOfYear != currentDateTime.dayOfYear
-            ) {
-                currentDateTime = now
+            if (tickSeconds) {
+                if (now.second != currentDateTime.second) {
+                    currentDateTime = now
+                }
+                delay(250L)
+            } else {
+                if (now.minute != currentDateTime.minute ||
+                    now.hour != currentDateTime.hour ||
+                    now.dayOfYear != currentDateTime.dayOfYear
+                ) {
+                    currentDateTime = now
+                }
+                delay(1_000L)
             }
-            delay(1_000L)
         }
     }
 
     DisposableEffect(context) {
+        fun extractBattery(intent: Intent?) {
+            val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            if (level >= 0 && scale > 0) {
+                val pct = ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100)
+                batteryPercent = pct
+                onBatteryPercentChanged(pct)
+            }
+        }
+
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-                isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                    status == BatteryManager.BATTERY_STATUS_FULL
+                extractBattery(intent)
             }
         }
         val sticky = context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val initialStatus = sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        isCharging = initialStatus == BatteryManager.BATTERY_STATUS_CHARGING ||
-            initialStatus == BatteryManager.BATTERY_STATUS_FULL
+        extractBattery(sticky)
 
         onDispose {
             runCatching { context.unregisterReceiver(receiver) }
@@ -134,13 +166,45 @@ fun HomeScreen(
     }
 
     val systemIs24Hour = DateFormat.is24HourFormat(context)
-    val clock = remember(currentDateTime, clockFormat, dateFormat, systemIs24Hour) {
+    val clock = remember(currentDateTime, preferences.clockFormat, preferences.dateFormat, systemIs24Hour) {
         LauncherUtils.formatClock(
             now = currentDateTime,
-            clockFormat = clockFormat,
+            clockFormat = preferences.clockFormat,
             systemIs24Hour = systemIs24Hour,
-            dateFormat = dateFormat,
+            dateFormat = preferences.dateFormat,
         )
+    }
+
+    val primaryHabit = remember(preferences.habits) {
+        preferences.habits.firstOrNull { it.isPrimary } ?: preferences.habits.firstOrNull()
+    }
+
+    val ringFraction: Float
+    val ringStatusText: String
+    when (preferences.homeRingMode) {
+        HomeRingMode.BATTERY -> {
+            ringFraction = (batteryPercent / 100f).coerceIn(0.02f, 1f)
+            ringStatusText = if (isCharging && preferences.showChargingAnimation) {
+                "⚡ $batteryPercent% · CHARGING"
+            } else {
+                "$batteryPercent% BATTERY"
+            }
+        }
+
+        HomeRingMode.DAY_REMAINING -> {
+            ringFraction = clock.dayRemainingFraction.coerceIn(0.02f, 1f)
+            ringStatusText = "${clock.dayRemainingText.uppercase()} IN DAY"
+        }
+
+        HomeRingMode.HABIT_GOAL -> {
+            if (primaryHabit != null) {
+                ringFraction = primaryHabit.remainingFraction().coerceIn(0.03f, 1f)
+                ringStatusText = "${primaryHabit.title} · ${primaryHabit.remainingDays()}d LEFT"
+            } else {
+                ringFraction = 0.05f
+                ringStatusText = "SET HABIT GOAL"
+            }
+        }
     }
 
     val pulseTransition = rememberInfiniteTransition(label = "chargingArc")
@@ -183,8 +247,10 @@ fun HomeScreen(
                     onDragEnd = {
                         val threshold = 70f
                         if (abs(totalDx) > abs(totalDy)) {
-                            if (abs(totalDx) > threshold) {
-                                onOpenDrawer()
+                            if (totalDx < -threshold) {
+                                onSwipeLeftGesture()
+                            } else if (totalDx > threshold) {
+                                onSwipeRightGesture()
                             }
                         } else {
                             if (totalDy < -threshold) {
@@ -205,7 +271,7 @@ fun HomeScreen(
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Top Bar (Default launcher prompt if inactive)
+            // Top Bar (Default launcher prompt if inactive + Settings)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -242,7 +308,7 @@ fun HomeScreen(
                 }
             }
 
-            // Top Center: Minimalist Digital Clock + Date Enclosed in Thin Circular Ring Arc
+            // Top Center: Minimalist Clock Styles + Configurable Ring (Battery / Day Remaining / Habit Goal)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -251,69 +317,64 @@ fun HomeScreen(
             ) {
                 val trackColor = MaterialTheme.colorScheme.outlineVariant
                 val arcColor = MaterialTheme.colorScheme.onBackground
-                val showPulse = isCharging && showChargingAnimation
+                val showChargingOrbit = isCharging && preferences.showChargingAnimation
+                val drawOuterRing = preferences.clockStyle != ClockStyle.PURE_TEXT
 
                 Box(
-                    modifier = Modifier.size(216.dp),
+                    modifier = Modifier.size(if (drawOuterRing) 222.dp else 170.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val strokePx = 1.5.dp.toPx()
-                        val inset = strokePx * 2f
-                        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-                        val topLeft = Offset(inset, inset)
+                    if (drawOuterRing) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokePx = 1.6.dp.toPx()
+                            val inset = strokePx * 2.5f
+                            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                            val topLeft = Offset(inset, inset)
 
-                        drawArc(
-                            color = trackColor.copy(alpha = 0.55f),
-                            startAngle = 0f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(width = strokePx),
-                        )
+                            drawArc(
+                                color = trackColor.copy(alpha = 0.55f),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = strokePx),
+                            )
 
-                        val start = if (showPulse) (-90f + chargingAngleOffset) else -90f
-                        val sweep = if (showPulse) 110f else (360f * clock.dayProgressFraction).coerceAtLeast(65f)
-                        drawArc(
-                            color = arcColor,
-                            startAngle = start,
-                            sweepAngle = sweep,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(width = strokePx * 1.4f, cap = StrokeCap.Round),
-                        )
+                            drawArc(
+                                color = arcColor,
+                                startAngle = -90f,
+                                sweepAngle = 360f * ringFraction,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = strokePx * 1.6f, cap = StrokeCap.Round),
+                            )
+
+                            if (showChargingOrbit) {
+                                drawArc(
+                                    color = arcColor.copy(alpha = 0.6f),
+                                    startAngle = -90f + chargingAngleOffset,
+                                    sweepAngle = 38f,
+                                    useCenter = false,
+                                    topLeft = topLeft,
+                                    size = arcSize,
+                                    style = Stroke(width = strokePx * 2.4f, cap = StrokeCap.Round),
+                                )
+                            }
+                        }
                     }
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(horizontal = 18.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.Bottom,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .combinedClickable(
-                                    onClick = onClockClick,
-                                    onLongClick = onOpenSettings,
-                                )
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = clock.timeText,
-                                style = MaterialTheme.typography.displayLarge,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                            if (clock.periodText != null) {
-                                Text(
-                                    text = " ${clock.periodText}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 8.dp),
-                                )
-                            }
-                        }
+                        HomeClockDisplay(
+                            clock = clock,
+                            style = preferences.clockStyle,
+                            onClockClick = onClockClick,
+                            onOpenSettings = onOpenSettings,
+                        )
 
                         if (clock.dateText.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(4.dp))
@@ -334,30 +395,47 @@ fun HomeScreen(
                             )
                         }
 
-                        if (showPulse) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "CHARGING",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = ringStatusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .combinedClickable(
+                                    onClick = {
+                                        if (preferences.homeRingMode == HomeRingMode.HABIT_GOAL) {
+                                            onOpenHabits()
+                                        } else {
+                                            onCycleRingMode()
+                                        }
+                                    },
+                                    onLongClick = onCycleRingMode,
+                                )
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
                     }
                 }
             }
 
-            // Middle-Left: Pinned Favorite Apps Rendered as Plain White Text (No Icons)
+            // Middle: Plain White Text-Only Favorites + Optional Home Widgets
+            val hasWidgetsToDisplay = preferences.showHomeWidgets &&
+                (preferences.enabledBuiltInWidgets.isNotEmpty() || preferences.hostedWidgets.isNotEmpty())
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(top = 24.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.Center,
+                    .padding(top = 18.dp, bottom = 12.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = if (hasWidgetsToDisplay) Arrangement.Top else Arrangement.Center,
                 horizontalAlignment = Alignment.Start,
             ) {
                 if (pinnedApps.isEmpty()) {
                     Text(
-                        text = "Swipe left or right for all apps",
+                        text = "Swipe up for all apps",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
@@ -397,6 +475,31 @@ fun HomeScreen(
                         )
                     }
                 }
+
+                if (hasWidgetsToDisplay) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    preferences.enabledBuiltInWidgets.forEach { builtIn ->
+                        CraftBuiltInWidgetCard(
+                            type = builtIn,
+                            preferences = preferences,
+                            usageSummary = usageSummary,
+                            batteryPercent = batteryPercent,
+                            onTogglePrimaryHabitToday = onTogglePrimaryHabitToday,
+                            onOpenHabits = onOpenHabits,
+                            onOpenBlockNow = onOpenBlockNow,
+                            modifier = Modifier.padding(bottom = 10.dp),
+                        )
+                    }
+                    preferences.hostedWidgets.forEach { hosted ->
+                        HostedAndroidWidgetCard(
+                            record = hosted,
+                            widgetHostManager = widgetHostManager,
+                            monochromeMode = preferences.monochromeMode,
+                            onRemove = null,
+                            modifier = Modifier.padding(bottom = 10.dp),
+                        )
+                    }
+                }
             }
 
             // Bottom Corners: Phone Dialer Shortcut (Left) & Camera Shortcut (Right)
@@ -407,7 +510,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (phoneShortcutPackage != LauncherPreferences.SHORTCUT_DISABLED) {
+                if (preferences.phoneShortcutPackage != LauncherPreferences.SHORTCUT_DISABLED) {
                     IconButton(
                         onClick = onDialerClick,
                         modifier = Modifier.size(48.dp),
@@ -436,7 +539,7 @@ fun HomeScreen(
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                 )
 
-                if (cameraShortcutPackage != LauncherPreferences.SHORTCUT_DISABLED) {
+                if (preferences.cameraShortcutPackage != LauncherPreferences.SHORTCUT_DISABLED) {
                     IconButton(
                         onClick = onCameraClick,
                         modifier = Modifier.size(48.dp),
@@ -450,6 +553,172 @@ fun HomeScreen(
                     }
                 } else {
                     Spacer(modifier = Modifier.size(48.dp))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HomeClockDisplay(
+    clock: LauncherUtils.FormattedClock,
+    style: ClockStyle,
+    onClockClick: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val clickModifier = Modifier
+        .clip(RoundedCornerShape(14.dp))
+        .combinedClickable(
+            onClick = onClockClick,
+            onLongClick = onOpenSettings,
+        )
+        .padding(horizontal = 8.dp, vertical = 2.dp)
+
+    when (style) {
+        ClockStyle.STACKED_BOLD -> {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = clickModifier,
+            ) {
+                Text(
+                    text = clock.hoursText,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 44.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 44.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = clock.minutesText,
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = 38.sp,
+                            fontWeight = FontWeight.Light,
+                            lineHeight = 40.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (clock.periodText != null) {
+                        Text(
+                            text = " ${clock.periodText}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        ClockStyle.EDITORIAL_SPLIT -> {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                modifier = clickModifier,
+            ) {
+                Text(
+                    text = clock.hoursText,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = ":",
+                    style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Thin),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = clock.minutesText,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Light,
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                if (clock.periodText != null) {
+                    Text(
+                        text = " ${clock.periodText}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+            }
+        }
+
+        ClockStyle.PILL_DIGITAL -> {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = clickModifier,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = clock.timeText,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 34.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    if (clock.periodText != null) {
+                        Text(
+                            text = " ${clock.periodText}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        ClockStyle.ARC_SECONDS -> {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                modifier = clickModifier,
+            ) {
+                Text(
+                    text = "${clock.hoursText}:${clock.minutesText}",
+                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 38.sp),
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = ":${clock.secondsText}",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
+        }
+
+        ClockStyle.MINIMAL_RING, ClockStyle.PURE_TEXT -> {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                modifier = clickModifier,
+            ) {
+                Text(
+                    text = clock.timeText,
+                    style = MaterialTheme.typography.displayLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                if (clock.periodText != null) {
+                    Text(
+                        text = " ${clock.periodText}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
                 }
             }
         }
