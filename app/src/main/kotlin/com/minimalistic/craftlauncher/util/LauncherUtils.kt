@@ -2,18 +2,21 @@ package com.minimalistic.craftlauncher.util
 
 import com.minimalistic.craftlauncher.data.model.AppInfo
 import com.minimalistic.craftlauncher.data.model.ClockFormat
+import com.minimalistic.craftlauncher.data.model.DateFormatStyle
+import com.minimalistic.craftlauncher.data.model.LauncherPreferences
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 object LauncherUtils {
 
-    /**
-     * Filters and ranks installed apps locally by query:
-     * 1. Prefix match on app label
-     * 2. Word-boundary prefix match on app label
-     * 3. Substring match on app label
-     */
+    val BLOCK_DURATION_STEPS_HOURS: List<Int> = listOf(
+        1, 2, 4, 8, 12, 24, 48, 72, 120, 168, 240, 336, 504, 720,
+    )
+
     fun filterApps(apps: List<AppInfo>, query: String): List<AppInfo> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return apps
@@ -52,6 +55,25 @@ object LauncherUtils {
         return pinnedPackages.mapNotNull { byPackage[it] }
     }
 
+    fun getRecentlyInstalledApps(
+        installedApps: List<AppInfo>,
+        nowMs: Long = System.currentTimeMillis(),
+        maxItems: Int = 3,
+    ): List<AppInfo> {
+        val fourteenDaysMs = 14L * 24L * 60L * 60L * 1000L
+        val recentWindow = installedApps
+            .filter { !it.isSystemApp && it.firstInstallTime > 0L && (nowMs - it.firstInstallTime) <= fourteenDaysMs }
+            .sortedByDescending { it.firstInstallTime }
+            .take(maxItems)
+
+        if (recentWindow.isNotEmpty()) return recentWindow
+
+        return installedApps
+            .filter { !it.isSystemApp && it.firstInstallTime > 0L }
+            .sortedByDescending { it.firstInstallTime }
+            .take(maxItems)
+    }
+
     fun buildSectionIndices(apps: List<AppInfo>): Map<String, Int> {
         val indices = LinkedHashMap<String, Int>()
         apps.forEachIndexed { index, app ->
@@ -67,12 +89,14 @@ object LauncherUtils {
         val timeText: String,
         val periodText: String?,
         val dateText: String,
+        val dayProgressFraction: Float,
     )
 
     fun formatClock(
         now: LocalDateTime,
         clockFormat: ClockFormat,
         systemIs24Hour: Boolean,
+        dateFormat: DateFormatStyle = DateFormatStyle.FULL_ORDINAL,
         locale: Locale = Locale.getDefault(),
     ): FormattedClock {
         val use24Hour = when (clockFormat) {
@@ -87,11 +111,142 @@ object LauncherUtils {
         } else {
             now.format(DateTimeFormatter.ofPattern("a", locale))
         }
-        val dateText = now.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", locale))
+        val dateText = formatDate(now, dateFormat, locale)
+        val totalDayMinutes = (now.hour * 60 + now.minute).toFloat()
+        val progress = (totalDayMinutes / 1440f).coerceIn(0.04f, 1f)
         return FormattedClock(
             timeText = timeText,
             periodText = periodText,
             dateText = dateText,
+            dayProgressFraction = progress,
         )
+    }
+
+    fun formatDate(
+        now: LocalDateTime,
+        style: DateFormatStyle,
+        locale: Locale = Locale.getDefault(),
+    ): String {
+        return when (style) {
+            DateFormatStyle.FULL_ORDINAL -> {
+                val dayName = now.format(DateTimeFormatter.ofPattern("EEEE", locale))
+                val monthName = now.format(DateTimeFormatter.ofPattern("MMMM", locale))
+                val ordinal = dayOrdinal(now.dayOfMonth)
+                "$dayName, $ordinal $monthName"
+            }
+            DateFormatStyle.SHORT -> now.format(DateTimeFormatter.ofPattern("EEE, MMM d", locale))
+            DateFormatStyle.DMY_SLASH -> now.format(DateTimeFormatter.ofPattern("dd/MM/yyyy", locale))
+            DateFormatStyle.MDY_SLASH -> now.format(DateTimeFormatter.ofPattern("MM/dd/yyyy", locale))
+            DateFormatStyle.NONE -> ""
+        }
+    }
+
+    fun dayOrdinal(day: Int): String {
+        val suffix = if (day in 11..13) {
+            "th"
+        } else {
+            when (day % 10) {
+                1 -> "st"
+                2 -> "nd"
+                3 -> "rd"
+                else -> "th"
+            }
+        }
+        return "$day$suffix"
+    }
+
+    fun formatDurationShort(durationMs: Long): String {
+        if (durationMs <= 0L) return "0m"
+        val totalMinutes = (durationMs / 60_000L).coerceAtLeast(1L)
+        val hours = totalMinutes / 60L
+        val minutes = totalMinutes % 60L
+        return when {
+            hours > 0L && minutes > 0L -> "${hours}h ${minutes}m"
+            hours > 0L -> "${hours}h"
+            else -> "${minutes}m"
+        }
+    }
+
+    fun formatBlockDurationLabel(hours: Int): String {
+        return if (hours < 24) {
+            "${hours}h"
+        } else {
+            val days = hours / 24
+            "${days}d"
+        }
+    }
+
+    fun formatBlockStepIndexToHours(sliderPosition: Float): Int {
+        val idx = sliderPosition.roundToInt().coerceIn(0, BLOCK_DURATION_STEPS_HOURS.lastIndex)
+        return BLOCK_DURATION_STEPS_HOURS[idx]
+    }
+
+    fun formatMinutesOfDay(minutesOfDay: Int): String {
+        val normalized = ((minutesOfDay % 1440) + 1440) % 1440
+        val h = normalized / 60
+        val m = normalized % 60
+        return String.format(Locale.US, "%02d:%02d", h, m)
+    }
+
+    fun formatEpochToBlockedUntil(epochMs: Long, locale: Locale = Locale.getDefault()): String {
+        val dt = LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.systemDefault())
+        return dt.format(DateTimeFormatter.ofPattern("d MMM, h:mm a", locale))
+    }
+
+    data class ActiveBlockResult(
+        val packageName: String,
+        val appLabel: String,
+        val blockedUntilText: String,
+        val sourceName: String,
+    )
+
+    fun evaluateActiveBlock(
+        packageName: String,
+        appLabel: String,
+        preferences: LauncherPreferences,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        nowDateTime: LocalDateTime = LocalDateTime.now(),
+    ): ActiveBlockResult? {
+        val manual = preferences.blockedApps.firstOrNull {
+            it.packageName == packageName && it.isActiveAt(nowEpochMs)
+        }
+        if (manual != null) {
+            return ActiveBlockResult(
+                packageName = packageName,
+                appLabel = appLabel.ifBlank { manual.appLabel },
+                blockedUntilText = formatEpochToBlockedUntil(manual.blockedUntilEpochMs),
+                sourceName = manual.reason,
+            )
+        }
+
+        val currentMinutes = nowDateTime.hour * 60 + nowDateTime.minute
+        val todayDay = nowDateTime.dayOfWeek.value // 1..7
+        val yesterdayDay = if (todayDay == 1) 7 else todayDay - 1
+
+        val activeSchedule = preferences.blockingSchedules.firstOrNull { schedule ->
+            if (!schedule.enabled || packageName !in schedule.packageNames) return@firstOrNull false
+            val start = schedule.startMinutesOfDay
+            val end = schedule.endMinutesOfDay
+            when {
+                start == end -> todayDay in schedule.daysOfWeek
+                start < end -> todayDay in schedule.daysOfWeek && currentMinutes in start until end
+                else -> {
+                    // Overnight window e.g. 22:00 -> 07:00
+                    (todayDay in schedule.daysOfWeek && currentMinutes >= start) ||
+                        (yesterdayDay in schedule.daysOfWeek && currentMinutes < end)
+                }
+            }
+        }
+
+        if (activeSchedule != null) {
+            return ActiveBlockResult(
+                packageName = packageName,
+                appLabel = appLabel,
+                blockedUntilText = "${formatMinutesOfDay(activeSchedule.endMinutesOfDay)} (${activeSchedule.name})",
+                sourceName = activeSchedule.name,
+            )
+        }
+
+        return null
     }
 }

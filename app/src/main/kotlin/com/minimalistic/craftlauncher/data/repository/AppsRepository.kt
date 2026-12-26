@@ -4,7 +4,7 @@ import com.minimalistic.craftlauncher.data.model.AppInfo
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Offline source of truth for launchable apps installed on the device.
+ * Offline source of truth for launchable apps installed on the device and system launcher intents.
  */
 interface AppsRepository {
     suspend fun getInstalledApps(): List<AppInfo>
@@ -12,6 +12,8 @@ interface AppsRepository {
     fun observePackageChanges(): Flow<Unit>
 
     fun launchApp(app: AppInfo): Boolean
+
+    fun launchPackage(packageName: String): Boolean
 
     fun openAppInfo(packageName: String): Boolean
 
@@ -23,7 +25,25 @@ interface AppsRepository {
 
     fun openWallpaperPicker(): Boolean
 
-    fun openClockApp(): Boolean
+    fun openClockApp(customPackage: String? = null): Boolean
 
     fun openCalendarApp(): Boolean
+
+    fun openDialerApp(customPackage: String? = null): Boolean
+
+    fun openCameraApp(customPackage: String? = null): Boolean
+
+    fun expandNotificationsPanel(): Boolean
+
+    fun openDeviceSettings(): Boolean
+
+    fun openUsageAccessSettings(): Boolean
+
+    fun openOverlayPermissionSettings(): Boolean
+
+    fun openAccessibilitySettings(): Boolean
+
+    fun openNotificationListenerSettings(): Boolean
+
+    fun openBatteryOptimizationSettings(): Boolean
 }

@@ -1,5 +1,6 @@
 package com.minimalistic.craftlauncher.data.repository
 
+import android.annotation.SuppressLint
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
@@ -13,9 +14,12 @@ import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
 import android.provider.CalendarContract
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.minimalistic.craftlauncher.data.model.AppCategory
 import com.minimalistic.craftlauncher.data.model.AppInfo
+import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -55,6 +59,17 @@ class PackageManagerAppsRepository(
                     (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
                 val label = resolveInfo.loadLabel(packageManager).toString().trim()
                     .ifEmpty { activityInfo.packageName }
+                val firstInstallTime = runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        packageManager.getPackageInfo(
+                            activityInfo.packageName,
+                            PackageManager.PackageInfoFlags.of(0L),
+                        ).firstInstallTime
+                    } else {
+                        @Suppress("DEPRECATION")
+                        packageManager.getPackageInfo(activityInfo.packageName, 0).firstInstallTime
+                    }
+                }.getOrDefault(0L)
 
                 AppInfo(
                     label = label,
@@ -62,6 +77,8 @@ class PackageManagerAppsRepository(
                     activityName = activityInfo.name,
                     isSystemApp = isSystemApp,
                     canUninstall = !isSystemApp || isUpdatedSystemApp,
+                    firstInstallTime = firstInstallTime,
+                    category = resolveAppCategory(appInfo),
                 )
             }
             .distinctBy { it.packageName }
@@ -71,6 +88,27 @@ class PackageManagerAppsRepository(
                     .thenBy { it.packageName },
             )
             .toList()
+    }
+
+    private fun resolveAppCategory(appInfo: ApplicationInfo): AppCategory {
+        if (appInfo.category == ApplicationInfo.CATEGORY_PRODUCTIVITY ||
+            appInfo.category == ApplicationInfo.CATEGORY_MAPS ||
+            appInfo.category == ApplicationInfo.CATEGORY_NEWS
+        ) {
+            return AppCategory.PRODUCTIVITY
+        }
+        val pkg = appInfo.packageName.lowercase()
+        val productivityHints = listOf(
+            "docs", "sheets", "slides", "calendar", "notes", "keep", "notion",
+            "todo", "tasks", "obsidian", "mail", "gmail", "outlook", "slack",
+            "teams", "zoom", "calculator", "files", "drive", "terminal",
+            "termux", "github", "office", "clock", "contacts", "phone", "dialer",
+        )
+        return if (productivityHints.any { pkg.contains(it) }) {
+            AppCategory.PRODUCTIVITY
+        } else {
+            AppCategory.OTHER
+        }
     }
 
     override fun observePackageChanges(): Flow<Unit> = callbackFlow {
@@ -107,7 +145,11 @@ class PackageManagerAppsRepository(
         }
         if (startActivitySafely(explicitIntent)) return true
 
-        val fallbackIntent = packageManager.getLaunchIntentForPackage(app.packageName)?.apply {
+        return launchPackage(app.packageName)
+    }
+
+    override fun launchPackage(packageName: String): Boolean {
+        val fallbackIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         } ?: return false
         return startActivitySafely(fallbackIntent)
@@ -173,7 +215,11 @@ class PackageManagerAppsRepository(
         return startActivitySafely(intent)
     }
 
-    override fun openClockApp(): Boolean {
+    override fun openClockApp(customPackage: String?): Boolean {
+        if (customPackage == LauncherPreferences.SHORTCUT_DISABLED) return false
+        if (!customPackage.isNullOrBlank() && customPackage != LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT) {
+            if (launchPackage(customPackage)) return true
+        }
         val clockIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -192,6 +238,98 @@ class PackageManagerAppsRepository(
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return startActivitySafely(fallback)
+    }
+
+    override fun openDialerApp(customPackage: String?): Boolean {
+        if (customPackage == LauncherPreferences.SHORTCUT_DISABLED) return false
+        if (!customPackage.isNullOrBlank() && customPackage != LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT) {
+            if (launchPackage(customPackage)) return true
+        }
+        val dialIntent = Intent(Intent.ACTION_DIAL).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startActivitySafely(dialIntent)
+    }
+
+    override fun openCameraApp(customPackage: String?): Boolean {
+        if (customPackage == LauncherPreferences.SHORTCUT_DISABLED) return false
+        if (!customPackage.isNullOrBlank() && customPackage != LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT) {
+            if (launchPackage(customPackage)) return true
+        }
+        val cameraIntent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startActivitySafely(cameraIntent)
+    }
+
+    @SuppressLint("WrongConstant", "PrivateApi")
+    override fun expandNotificationsPanel(): Boolean {
+        return runCatching {
+            val sbService = context.getSystemService("statusbar") ?: return false
+            val statusBarManager = Class.forName("android.app.StatusBarManager")
+            val expand = statusBarManager.getMethod("expandNotificationsPanel")
+            expand.invoke(sbService)
+            true
+        }.getOrDefault(false)
+    }
+
+    override fun openDeviceSettings(): Boolean {
+        return startActivitySafely(
+            Intent(Settings.ACTION_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) },
+        )
+    }
+
+    override fun openUsageAccessSettings(): Boolean {
+        val withPackage = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (startActivitySafely(withPackage)) return true
+        return startActivitySafely(
+            Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+        )
+    }
+
+    override fun openOverlayPermissionSettings(): Boolean {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.fromParts("package", context.packageName, null),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startActivitySafely(intent)
+    }
+
+    override fun openAccessibilitySettings(): Boolean {
+        return startActivitySafely(
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+        )
+    }
+
+    override fun openNotificationListenerSettings(): Boolean {
+        return startActivitySafely(
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+        )
+    }
+
+    @SuppressLint("BatteryLife")
+    override fun openBatteryOptimizationSettings(): Boolean {
+        val requestIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (startActivitySafely(requestIntent)) return true
+        return startActivitySafely(
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+        )
     }
 
     private fun startActivitySafely(intent: Intent): Boolean {

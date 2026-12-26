@@ -1,10 +1,14 @@
 package com.minimalistic.craftlauncher.ui.settings
 
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,26 +18,22 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,394 +44,875 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.minimalistic.craftlauncher.R
+import com.minimalistic.craftlauncher.data.model.AppInfo
 import com.minimalistic.craftlauncher.data.model.ClockFormat
+import com.minimalistic.craftlauncher.data.model.DateFormatStyle
+import com.minimalistic.craftlauncher.data.model.FontFamilyOption
+import com.minimalistic.craftlauncher.data.model.FontSizeScale
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
+import com.minimalistic.craftlauncher.data.model.PermissionStatus
 import com.minimalistic.craftlauncher.data.model.ThemeMode
+import com.minimalistic.craftlauncher.ui.components.MinimalSectionCard
+import com.minimalistic.craftlauncher.ui.components.MinimalSwitchRow
+import com.minimalistic.craftlauncher.ui.components.MinimalTopBar
+import com.minimalistic.craftlauncher.ui.launcher.LauncherSubScreen
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class SettingsDialogType {
+    PHONE_SHORTCUT,
+    CAMERA_SHORTCUT,
+    ALARM_SHORTCUT,
+    TIME_FORMAT,
+    DATE_FORMAT,
+    HIDDEN_APPS,
+    COLOR_THEME,
+    FONT_SIZE,
+    FONT_FAMILY,
+    SWIPE_UP_CHOOSER,
+    ABOUT,
+    RESET,
+}
+
 @Composable
 fun SettingsScreen(
     preferences: LauncherPreferences,
+    installedApps: List<AppInfo>,
+    permissionStatus: PermissionStatus,
     isDefaultLauncher: Boolean,
     onBack: () -> Unit,
+    onNavigateSubScreen: (LauncherSubScreen) -> Unit,
+    onMonochromeChange: (Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
-    onGridColumnsChange: (Int) -> Unit,
+    onFontSizeChange: (FontSizeScale) -> Unit,
+    onFontFamilyChange: (FontFamilyOption) -> Unit,
     onClockFormatChange: (ClockFormat) -> Unit,
-    onShowDockLabelsChange: (Boolean) -> Unit,
-    onAutoFocusSearchChange: (Boolean) -> Unit,
-    onSetDefaultLauncher: () -> Unit,
+    onDateFormatChange: (DateFormatStyle) -> Unit,
+    onChargingAnimationChange: (Boolean) -> Unit,
+    onAutoKeyboardChange: (Boolean) -> Unit,
+    onMatchingLockScreenChange: (Boolean) -> Unit,
+    onToggleHiddenApp: (String) -> Unit,
+    onPhoneShortcutChange: (String) -> Unit,
+    onCameraShortcutChange: (String) -> Unit,
+    onAlarmShortcutChange: (String) -> Unit,
+    onSwipeUpActionChange: (String) -> Unit,
+    onSwipeDownNotificationsChange: (Boolean) -> Unit,
+    onDoubleTapLockChange: (Boolean) -> Unit,
+    onExitLauncher: () -> Unit,
+    onOpenDeviceSettings: () -> Unit,
     onOpenWallpaperPicker: () -> Unit,
     onResetPreferences: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showResetDialog by remember { mutableStateOf(false) }
+    var homeExpanded by remember { mutableStateOf(false) }
+    var displayExpanded by remember { mutableStateOf(false) }
+    var gesturesExpanded by remember { mutableStateOf(false) }
+    var moreExpanded by remember { mutableStateOf(false) }
+    var activeDialog by remember { mutableStateOf<SettingsDialogType?>(null) }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.settings_title),
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = "Back",
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                ),
-            )
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            // Appearance
-            SettingsCard(title = "APPEARANCE") {
-                Text(
-                    text = "Theme Mode",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                val themeOptions = listOf(
-                    ThemeMode.SYSTEM to "System",
-                    ThemeMode.LIGHT to "Light",
-                    ThemeMode.DARK to "Dark",
-                )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    themeOptions.forEachIndexed { index, (mode, label) ->
-                        SegmentedButton(
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = themeOptions.size,
-                            ),
-                            onClick = { onThemeModeChange(mode) },
-                            selected = preferences.themeMode == mode,
-                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                        )
-                    }
-                }
-            }
+    val appNameLookup = remember(installedApps) {
+        installedApps.associate { it.packageName to it.label }
+    }
 
-            // App Drawer & Dock
-            SettingsCard(title = "APP DRAWER & DOCK") {
-                Text(
-                    text = "Grid Columns",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                val columnOptions = listOf(3, 4, 5)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    columnOptions.forEachIndexed { index, cols ->
-                        SegmentedButton(
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = columnOptions.size,
-                            ),
-                            onClick = { onGridColumnsChange(cols) },
-                            selected = preferences.gridColumns == cols,
-                            label = { Text("$cols Cols", style = MaterialTheme.typography.labelMedium) },
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Spacer(modifier = Modifier.height(12.dp))
-
-                SettingsSwitchRow(
-                    title = "Show dock app labels",
-                    subtitle = "Display names beneath pinned apps on home",
-                    checked = preferences.showDockLabels,
-                    onCheckedChange = onShowDockLabelsChange,
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                SettingsSwitchRow(
-                    title = "Auto-focus search",
-                    subtitle = "Open keyboard immediately with the app drawer",
-                    checked = preferences.autoFocusSearch,
-                    onCheckedChange = onAutoFocusSearchChange,
-                )
-            }
-
-            // Home Clock
-            SettingsCard(title = "HOME CLOCK") {
-                val clockOptions = listOf(
-                    ClockFormat.SYSTEM to "System",
-                    ClockFormat.H12 to "12-Hour",
-                    ClockFormat.H24 to "24-Hour",
-                )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    clockOptions.forEachIndexed { index, (format, label) ->
-                        SegmentedButton(
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = clockOptions.size,
-                            ),
-                            onClick = { onClockFormatChange(format) },
-                            selected = preferences.clockFormat == format,
-                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                        )
-                    }
-                }
-            }
-
-            // Default Launcher & System
-            SettingsCard(title = "SYSTEM") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Default Home App",
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Text(
-                            text = stringResource(
-                                if (isDefaultLauncher) {
-                                    R.string.default_launcher_active
-                                } else {
-                                    R.string.default_launcher_inactive
-                                },
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (isDefaultLauncher) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Surface(
-                        onClick = onSetDefaultLauncher,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                    ) {
-                        Text(
-                            text = if (isDefaultLauncher) "Change" else "Set Default",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenWallpaperPicker)
-                        .padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Device Wallpaper",
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Text(
-                            text = "Open Android wallpaper selector",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Icon(
-                        painter = painterResource(R.drawable.ic_home),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-
-            // Offline & Privacy Card
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-                ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_shield),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.offline_guarantee_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(R.string.offline_guarantee_desc),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "${stringResource(R.string.app_name)} · v${stringResource(R.string.app_version)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
-
-            // Reset Preferences Action
-            Surface(
-                onClick = { showResetDialog = true },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_refresh),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Reset Local Preferences",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
+    fun resolveShortcutLabel(pkg: String, defaultLabel: String = "System Default"): String {
+        return when (pkg) {
+            LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT -> defaultLabel
+            LauncherPreferences.SHORTCUT_DISABLED -> "Disabled"
+            LauncherPreferences.SWIPE_UP_SEARCH -> "App Search"
+            else -> appNameLookup[pkg] ?: defaultLabel
         }
     }
 
-    if (showResetDialog) {
-        AlertDialog(
-            onDismissRequest = { showResetDialog = false },
-            title = { Text("Reset Preferences?") },
-            text = {
-                Text("This clears your pinned home apps, grid columns, clock format, and theme mode stored locally on this device.")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showResetDialog = false
-                        onResetPreferences()
-                    },
-                ) {
-                    Text("Reset")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showResetDialog = false }) {
-                    Text("Cancel")
-                }
-            },
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .navigationBarsPadding(),
+    ) {
+        MinimalTopBar(
+            title = stringResource(R.string.settings_title),
+            onBack = onBack,
         )
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Core Digital Wellbeing & Minimalist Features
+            item {
+                MinimalSectionCard {
+                    SettingsNavRow(
+                        iconRes = R.drawable.ic_timer,
+                        title = "In-app time reminder",
+                        subtitle = if (preferences.inAppReminderActive) {
+                            "Active · ${preferences.monitoredCountText()}"
+                        } else {
+                            "Paused"
+                        },
+                        onClick = { onNavigateSubScreen(LauncherSubScreen.MINDFUL_DELAY) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavRow(
+                        iconRes = R.drawable.ic_block,
+                        title = "Block now",
+                        subtitle = if (preferences.blockedApps.isEmpty()) {
+                            "Lock distracting apps for 1h to 30d"
+                        } else {
+                            "${preferences.blockedApps.size} app(s) blocked"
+                        },
+                        onClick = { onNavigateSubScreen(LauncherSubScreen.BLOCK_NOW) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavRow(
+                        iconRes = R.drawable.ic_schedule,
+                        title = "Blocking schedules",
+                        subtitle = "${preferences.blockingSchedules.count { it.enabled }} active schedule(s)",
+                        onClick = { onNavigateSubScreen(LauncherSubScreen.BLOCKING_SCHEDULES) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavRow(
+                        iconRes = R.drawable.ic_notifications,
+                        title = "Notification filter",
+                        subtitle = if (preferences.notificationFilterEnabled) {
+                            "Filtering ${preferences.filteredNotificationPackages.size} app(s)"
+                        } else {
+                            "Off"
+                        },
+                        onClick = { onNavigateSubScreen(LauncherSubScreen.NOTIFICATION_FILTER) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MinimalSwitchRow(
+                        title = "Monochrome mode",
+                        subtitle = "Render launcher interface in distraction-free grayscale",
+                        checked = preferences.monochromeMode,
+                        onCheckedChange = onMonochromeChange,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavRow(
+                        iconRes = R.drawable.ic_shorts,
+                        title = "Block opening short videos",
+                        subtitle = if (preferences.shortVideosMasterEnabled) {
+                            "YouTube Shorts, Instagram Reels & more"
+                        } else {
+                            "Off"
+                        },
+                        onClick = { onNavigateSubScreen(LauncherSubScreen.SHORT_VIDEOS) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavRow(
+                        iconRes = R.drawable.ic_chart,
+                        title = "Screen time & usage trends",
+                        subtitle = if (permissionStatus.usageAccess) {
+                            "View daily trends & productivity split"
+                        } else {
+                            "Grant Usage Access for analytics"
+                        },
+                        onClick = { onNavigateSubScreen(LauncherSubScreen.SCREEN_TIME) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavRow(
+                        iconRes = R.drawable.ic_shield,
+                        title = "Setup & permissions",
+                        subtitle = "${permissionStatus.grantedCount} of 5 local permissions granted",
+                        onClick = { onNavigateSubScreen(LauncherSubScreen.ONBOARDING) },
+                    )
+                }
+            }
+
+            // Expandable "Home screen"
+            item {
+                ExpandableSettingsSection(
+                    title = "Home screen",
+                    expanded = homeExpanded,
+                    onToggle = { homeExpanded = !homeExpanded },
+                ) {
+                    SettingsValueRow(
+                        title = "Phone dialer shortcut",
+                        value = resolveShortcutLabel(preferences.phoneShortcutPackage),
+                        onClick = { activeDialog = SettingsDialogType.PHONE_SHORTCUT },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Camera shortcut",
+                        value = resolveShortcutLabel(preferences.cameraShortcutPackage),
+                        onClick = { activeDialog = SettingsDialogType.CAMERA_SHORTCUT },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Alarm clock shortcut",
+                        value = resolveShortcutLabel(preferences.alarmShortcutPackage),
+                        onClick = { activeDialog = SettingsDialogType.ALARM_SHORTCUT },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Time format",
+                        value = when (preferences.clockFormat) {
+                            ClockFormat.SYSTEM -> "System Default"
+                            ClockFormat.H12 -> "12-Hour"
+                            ClockFormat.H24 -> "24-Hour"
+                        },
+                        onClick = { activeDialog = SettingsDialogType.TIME_FORMAT },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Date format",
+                        value = when (preferences.dateFormat) {
+                            DateFormatStyle.FULL_ORDINAL -> "Saturday, 26th December"
+                            DateFormatStyle.SHORT -> "Sat, Dec 26"
+                            DateFormatStyle.DMY_SLASH -> "26/12/2026"
+                            DateFormatStyle.MDY_SLASH -> "12/26/2026"
+                            DateFormatStyle.NONE -> "Hidden"
+                        },
+                        onClick = { activeDialog = SettingsDialogType.DATE_FORMAT },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MinimalSwitchRow(
+                        title = "Charging animation",
+                        subtitle = "Animate clock arc while charging",
+                        checked = preferences.showChargingAnimation,
+                        onCheckedChange = onChargingAnimationChange,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Hidden apps",
+                        value = "${preferences.hiddenPackages.size} hidden",
+                        onClick = { activeDialog = SettingsDialogType.HIDDEN_APPS },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MinimalSwitchRow(
+                        title = "Automatically open keyboard",
+                        subtitle = "Focus search bar immediately in App Drawer",
+                        checked = preferences.autoFocusSearch,
+                        onCheckedChange = onAutoKeyboardChange,
+                    )
+                }
+            }
+
+            // Expandable "Display"
+            item {
+                ExpandableSettingsSection(
+                    title = "Display",
+                    expanded = displayExpanded,
+                    onToggle = { displayExpanded = !displayExpanded },
+                ) {
+                    SettingsValueRow(
+                        title = "Color theme",
+                        value = when (preferences.themeMode) {
+                            ThemeMode.OLED_BLACK -> "Pure OLED Black"
+                            ThemeMode.DARK -> "Dark Slate"
+                            ThemeMode.LIGHT -> "Warm Paper"
+                            ThemeMode.SYSTEM -> "System Default"
+                        },
+                        onClick = { activeDialog = SettingsDialogType.COLOR_THEME },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Font size",
+                        value = preferences.fontSizeScale.label,
+                        onClick = { activeDialog = SettingsDialogType.FONT_SIZE },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Font",
+                        value = preferences.fontFamily.label,
+                        onClick = { activeDialog = SettingsDialogType.FONT_FAMILY },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MinimalSwitchRow(
+                        title = "Matching lock screen background",
+                        subtitle = "Sync solid pitch-black wallpaper option",
+                        checked = preferences.matchingLockScreenBackground,
+                        onCheckedChange = { enabled ->
+                            onMatchingLockScreenChange(enabled)
+                            if (enabled) onOpenWallpaperPicker()
+                        },
+                    )
+                }
+            }
+
+            // Expandable "Gestures"
+            item {
+                ExpandableSettingsSection(
+                    title = "Gestures",
+                    expanded = gesturesExpanded,
+                    onToggle = { gesturesExpanded = !gesturesExpanded },
+                ) {
+                    SettingsValueRow(
+                        title = "Swipe up app chooser",
+                        value = resolveShortcutLabel(preferences.swipeUpActionPackage, "App Search"),
+                        onClick = { activeDialog = SettingsDialogType.SWIPE_UP_CHOOSER },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MinimalSwitchRow(
+                        title = "Swipe down for notifications",
+                        subtitle = "Pull down on Home Screen to expand notifications",
+                        checked = preferences.swipeDownNotifications,
+                        onCheckedChange = onSwipeDownNotificationsChange,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MinimalSwitchRow(
+                        title = "Double-tap to lock",
+                        subtitle = if (permissionStatus.accessibilityPrecision) {
+                            "Double-tap empty Home Screen to lock phone"
+                        } else {
+                            "Requires Precision Mode Accessibility Service"
+                        },
+                        checked = preferences.doubleTapToLock,
+                        onCheckedChange = onDoubleTapLockChange,
+                    )
+                }
+            }
+
+            // Expandable "More"
+            item {
+                ExpandableSettingsSection(
+                    title = "More",
+                    expanded = moreExpanded,
+                    onToggle = { moreExpanded = !moreExpanded },
+                ) {
+                    SettingsValueRow(
+                        title = "About",
+                        value = "v${stringResource(R.string.app_version)} · 100% Offline",
+                        onClick = { activeDialog = SettingsDialogType.ABOUT },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Exit launcher",
+                        value = if (isDefaultLauncher) "Default active" else "Switch home app",
+                        onClick = onExitLauncher,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Device settings",
+                        value = "Open Android Settings",
+                        onClick = onOpenDeviceSettings,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsValueRow(
+                        title = "Reset all preferences",
+                        value = "Restore defaults",
+                        onClick = { activeDialog = SettingsDialogType.RESET },
+                    )
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(24.dp)) }
+        }
     }
+
+    SettingsDialogs(
+        dialogType = activeDialog,
+        preferences = preferences,
+        installedApps = installedApps,
+        onDismiss = { activeDialog = null },
+        onPhoneShortcutChange = onPhoneShortcutChange,
+        onCameraShortcutChange = onCameraShortcutChange,
+        onAlarmShortcutChange = onAlarmShortcutChange,
+        onClockFormatChange = onClockFormatChange,
+        onDateFormatChange = onDateFormatChange,
+        onToggleHiddenApp = onToggleHiddenApp,
+        onThemeModeChange = onThemeModeChange,
+        onFontSizeChange = onFontSizeChange,
+        onFontFamilyChange = onFontFamilyChange,
+        onSwipeUpActionChange = onSwipeUpActionChange,
+        onResetPreferences = onResetPreferences,
+    )
 }
 
+private fun LauncherPreferences.monitoredCountText(): String =
+    "${mindfulMonitoredPackages.size} apps"
+
 @Composable
-private fun SettingsCard(
+private fun ExpandableSettingsSection(
     title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(
+    MinimalSectionCard {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onToggle)
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onBackground,
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            content()
+            Icon(
+                painter = painterResource(
+                    if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down,
+                ),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                content = content,
+            )
         }
     }
 }
 
 @Composable
-private fun SettingsSwitchRow(
+private fun SettingsNavRow(
+    @DrawableRes iconRes: Int,
     title: String,
     subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
         )
     }
+}
+
+@Composable
+private fun SettingsValueRow(
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 11.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SettingsDialogs(
+    dialogType: SettingsDialogType?,
+    preferences: LauncherPreferences,
+    installedApps: List<AppInfo>,
+    onDismiss: () -> Unit,
+    onPhoneShortcutChange: (String) -> Unit,
+    onCameraShortcutChange: (String) -> Unit,
+    onAlarmShortcutChange: (String) -> Unit,
+    onClockFormatChange: (ClockFormat) -> Unit,
+    onDateFormatChange: (DateFormatStyle) -> Unit,
+    onToggleHiddenApp: (String) -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onFontSizeChange: (FontSizeScale) -> Unit,
+    onFontFamilyChange: (FontFamilyOption) -> Unit,
+    onSwipeUpActionChange: (String) -> Unit,
+    onResetPreferences: () -> Unit,
+) {
+    when (dialogType) {
+        SettingsDialogType.TIME_FORMAT -> SingleChoiceDialog(
+            title = "Time format",
+            options = listOf(
+                ClockFormat.SYSTEM to "System Default",
+                ClockFormat.H12 to "12-Hour",
+                ClockFormat.H24 to "24-Hour",
+            ),
+            selected = preferences.clockFormat,
+            onSelect = {
+                onClockFormatChange(it)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+
+        SettingsDialogType.DATE_FORMAT -> SingleChoiceDialog(
+            title = "Date format",
+            options = listOf(
+                DateFormatStyle.FULL_ORDINAL to "Saturday, 26th December",
+                DateFormatStyle.SHORT to "Sat, Dec 26",
+                DateFormatStyle.DMY_SLASH to "26/12/2026",
+                DateFormatStyle.MDY_SLASH to "12/26/2026",
+                DateFormatStyle.NONE to "Hidden",
+            ),
+            selected = preferences.dateFormat,
+            onSelect = {
+                onDateFormatChange(it)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+
+        SettingsDialogType.COLOR_THEME -> SingleChoiceDialog(
+            title = "Color theme",
+            options = listOf(
+                ThemeMode.OLED_BLACK to "Pure OLED Black (#000000)",
+                ThemeMode.DARK to "Obsidian Slate (Dark)",
+                ThemeMode.LIGHT to "Warm Paper (Light)",
+                ThemeMode.SYSTEM to "System Default",
+            ),
+            selected = preferences.themeMode,
+            onSelect = {
+                onThemeModeChange(it)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+
+        SettingsDialogType.FONT_SIZE -> SingleChoiceDialog(
+            title = "Font size",
+            options = FontSizeScale.entries.map { it to it.label },
+            selected = preferences.fontSizeScale,
+            onSelect = {
+                onFontSizeChange(it)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+
+        SettingsDialogType.FONT_FAMILY -> SingleChoiceDialog(
+            title = "Font",
+            options = FontFamilyOption.entries.map { it to it.label },
+            selected = preferences.fontFamily,
+            onSelect = {
+                onFontFamilyChange(it)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+
+        SettingsDialogType.PHONE_SHORTCUT -> AppShortcutChooserDialog(
+            title = "Phone dialer shortcut",
+            specialOptions = listOf(
+                LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT to "System Default Dialer",
+                LauncherPreferences.SHORTCUT_DISABLED to "Disabled (Hidden)",
+            ),
+            installedApps = installedApps,
+            selected = preferences.phoneShortcutPackage,
+            onSelect = {
+                onPhoneShortcutChange(it)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+
+        SettingsDialogType.CAMERA_SHORTCUT -> AppShortcutChooserDialog(
+            title = "Camera shortcut",
+            specialOptions = listOf(
+                LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT to "System Default Camera",
+                LauncherPreferences.SHORTCUT_DISABLED to "Disabled (Hidden)",
+            ),
+            installedApps = installedApps,
+            selected = preferences.cameraShortcutPackage,
+            onSelect = {
+                onCameraShortcutChange(it)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+
+        SettingsDialogType.ALARM_SHORTCUT -> AppShortcutChooserDialog(
+            title = "Alarm clock shortcut",
+            specialOptions = listOf(
+                LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT to "System Default Clock",
+                LauncherPreferences.SHORTCUT_DISABLED to "Disabled",
+            ),
+            installedApps = installedApps,
+            selected = preferences.alarmShortcutPackage,
+            onSelect = {
+                onAlarmShortcutChange(it)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+
+        SettingsDialogType.SWIPE_UP_CHOOSER -> AppShortcutChooserDialog(
+            title = "Swipe up action",
+            specialOptions = listOf(
+                LauncherPreferences.SWIPE_UP_SEARCH to "App Search (Open Drawer + Keyboard)",
+            ),
+            installedApps = installedApps,
+            selected = preferences.swipeUpActionPackage,
+            onSelect = {
+                onSwipeUpActionChange(it)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+
+        SettingsDialogType.HIDDEN_APPS -> AlertDialog(
+            onDismissRequest = onDismiss,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Hidden apps", color = MaterialTheme.colorScheme.onBackground) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    installedApps.forEach { app ->
+                        val hidden = app.packageName in preferences.hiddenPackages
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleHiddenApp(app.packageName) }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = hidden,
+                                onCheckedChange = { onToggleHiddenApp(app.packageName) },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = MaterialTheme.colorScheme.onBackground,
+                                    checkmarkColor = MaterialTheme.colorScheme.background,
+                                ),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = app.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("DONE", color = MaterialTheme.colorScheme.onBackground)
+                }
+            },
+        )
+
+        SettingsDialogType.ABOUT -> AlertDialog(
+            onDismissRequest = onDismiss,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Minimalistic Craft Launcher", color = MaterialTheme.colorScheme.onBackground) },
+            text = {
+                Text(
+                    text = "Version ${stringResource(R.string.app_version)}\n\n100% offline, distraction-free Minimalist Phone-style OLED launcher & digital wellbeing suite.\n\n• Zero internet permissions\n• Local Jetpack DataStore & SQLite storage\n• Strict on-device Precision Mode",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("CLOSE", color = MaterialTheme.colorScheme.onBackground)
+                }
+            },
+        )
+
+        SettingsDialogType.RESET -> AlertDialog(
+            onDismissRequest = onDismiss,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Reset Preferences?", color = MaterialTheme.colorScheme.onBackground) },
+            text = {
+                Text(
+                    text = "This restores all launcher settings, pins, schedules, and filters stored locally on this device.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onResetPreferences()
+                        onDismiss()
+                    },
+                ) {
+                    Text("RESET", color = MaterialTheme.colorScheme.onBackground)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("CANCEL", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+        )
+
+        null -> Unit
+    }
+}
+
+@Composable
+private fun <T> SingleChoiceDialog(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        title = { Text(title, color = MaterialTheme.colorScheme.onBackground) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                options.forEach { (value, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(value) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selected == value,
+                            onClick = { onSelect(value) },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = MaterialTheme.colorScheme.onBackground,
+                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CLOSE", color = MaterialTheme.colorScheme.onBackground)
+            }
+        },
+    )
+}
+
+@Composable
+private fun AppShortcutChooserDialog(
+    title: String,
+    specialOptions: List<Pair<String, String>>,
+    installedApps: List<AppInfo>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        title = { Text(title, color = MaterialTheme.colorScheme.onBackground) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                specialOptions.forEach { (key, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(key) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selected == key,
+                            onClick = { onSelect(key) },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = MaterialTheme.colorScheme.onBackground,
+                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                installedApps.forEach { app ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(app.packageName) }
+                            .padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selected == app.packageName,
+                            onClick = { onSelect(app.packageName) },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = MaterialTheme.colorScheme.onBackground,
+                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = app.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CLOSE", color = MaterialTheme.colorScheme.onBackground)
+            }
+        },
+    )
 }

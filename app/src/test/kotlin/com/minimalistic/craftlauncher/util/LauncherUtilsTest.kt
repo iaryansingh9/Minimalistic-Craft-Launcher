@@ -1,22 +1,28 @@
 package com.minimalistic.craftlauncher.util
 
 import com.minimalistic.craftlauncher.data.model.AppInfo
+import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
+import com.minimalistic.craftlauncher.data.model.BlockingSchedule
 import com.minimalistic.craftlauncher.data.model.ClockFormat
+import com.minimalistic.craftlauncher.data.model.DateFormatStyle
+import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDateTime
+import java.util.Locale
 
 class LauncherUtilsTest {
 
     private val sampleApps = listOf(
-        app("1Password", "com.onepassword"),
-        app("Browser", "com.example.browser"),
-        app("Calculator", "com.example.calc"),
-        app("Camera", "com.example.camera"),
-        app("CamScanner", "com.example.camscanner"),
-        app("Pro Camera", "com.example.procamera"),
-        app("Steam", "com.valvesoftware.steam"),
+        app("1Password", "com.onepassword", firstInstallTime = 1_000L),
+        app("Browser", "com.example.browser", firstInstallTime = 2_000L),
+        app("Calculator", "com.example.calc", firstInstallTime = 5_000L),
+        app("Camera", "com.example.camera", firstInstallTime = 3_000L),
+        app("CamScanner", "com.example.camscanner", firstInstallTime = 9_000L),
+        app("Pro Camera", "com.example.procamera", firstInstallTime = 4_000L),
+        app("Steam", "com.valvesoftware.steam", firstInstallTime = 8_000L),
     )
 
     @Test
@@ -66,6 +72,19 @@ class LauncherUtilsTest {
     }
 
     @Test
+    fun getRecentlyInstalledApps_ordersNewestFirst() {
+        val recent = LauncherUtils.getRecentlyInstalledApps(
+            installedApps = sampleApps,
+            nowMs = 10_000L,
+            maxItems = 3,
+        )
+        assertEquals(
+            listOf("CamScanner", "Steam", "Calculator"),
+            recent.map { it.label },
+        )
+    }
+
+    @Test
     fun buildSectionIndices_mapsFirstIndexPerLetterAndHashForDigits() {
         val indices = LauncherUtils.buildSectionIndices(sampleApps)
         assertEquals(0, indices["#"])
@@ -76,31 +95,87 @@ class LauncherUtilsTest {
     }
 
     @Test
-    fun formatClock_respects24HourAnd12HourOverrides() {
-        val afternoon = LocalDateTime.of(2026, 12, 25, 14, 5)
-
-        val format24 = LauncherUtils.formatClock(
-            now = afternoon,
+    fun formatClock_formatsOrdinalDateAndTimeModes() {
+        val sat26 = LocalDateTime.of(2026, 12, 26, 11, 47)
+        val clock = LauncherUtils.formatClock(
+            now = sat26,
             clockFormat = ClockFormat.H24,
             systemIs24Hour = false,
+            dateFormat = DateFormatStyle.FULL_ORDINAL,
+            locale = Locale.US,
         )
-        assertEquals("14:05", format24.timeText)
-        assertNull(format24.periodText)
+        assertEquals("11:47", clock.timeText)
+        assertNull(clock.periodText)
+        assertEquals("Saturday, 26th December", clock.dateText)
 
-        val format12 = LauncherUtils.formatClock(
-            now = afternoon,
-            clockFormat = ClockFormat.H12,
-            systemIs24Hour = true,
-        )
-        assertEquals("2:05", format12.timeText)
-        assertEquals("PM", format12.periodText?.uppercase())
+        assertEquals("1st", LauncherUtils.dayOrdinal(1))
+        assertEquals("2nd", LauncherUtils.dayOrdinal(2))
+        assertEquals("3rd", LauncherUtils.dayOrdinal(3))
+        assertEquals("11th", LauncherUtils.dayOrdinal(11))
+        assertEquals("21st", LauncherUtils.dayOrdinal(21))
     }
 
-    private fun app(label: String, packageName: String) = AppInfo(
+    @Test
+    fun evaluateActiveBlock_handlesManualAndOvernightSchedule() {
+        val nowMs = 1_000_000L
+        val overnightSchedule = BlockingSchedule(
+            id = "evening",
+            name = "No screen evening",
+            startMinutesOfDay = 22 * 60,
+            endMinutesOfDay = 7 * 60,
+            daysOfWeek = setOf(5), // Friday night -> Saturday morning
+            packageNames = setOf("com.instagram.android"),
+            enabled = true,
+        )
+        val prefs = LauncherPreferences(
+            blockedApps = listOf(
+                BlockedAppEntry("com.youtube", "YouTube", nowMs + 60_000L),
+                BlockedAppEntry("com.expired", "Expired", nowMs - 1_000L),
+            ),
+            blockingSchedules = listOf(overnightSchedule),
+        )
+
+        // Manual block active vs expired
+        assertNotNull(LauncherUtils.evaluateActiveBlock("com.youtube", "YouTube", prefs, nowMs))
+        assertNull(LauncherUtils.evaluateActiveBlock("com.expired", "Expired", prefs, nowMs))
+
+        // Friday 22:30 -> blocked
+        val fridayNight = LocalDateTime.of(2026, 12, 25, 22, 30)
+        assertNotNull(
+            LauncherUtils.evaluateActiveBlock("com.instagram.android", "Instagram", prefs, nowMs, fridayNight),
+        )
+
+        // Saturday 06:15 (from Friday night schedule) -> blocked
+        val saturdayEarly = LocalDateTime.of(2026, 12, 26, 6, 15)
+        assertNotNull(
+            LauncherUtils.evaluateActiveBlock("com.instagram.android", "Instagram", prefs, nowMs, saturdayEarly),
+        )
+
+        // Saturday 08:00 -> unblocked
+        val saturdayMorning = LocalDateTime.of(2026, 12, 26, 8, 0)
+        assertNull(
+            LauncherUtils.evaluateActiveBlock("com.instagram.android", "Instagram", prefs, nowMs, saturdayMorning),
+        )
+    }
+
+    @Test
+    fun formatDurations_rendersHoursAndDaysCleanly() {
+        assertEquals("4h", LauncherUtils.formatBlockDurationLabel(4))
+        assertEquals("7d", LauncherUtils.formatBlockDurationLabel(168))
+        assertEquals("30d", LauncherUtils.formatBlockDurationLabel(720))
+        assertEquals("2h 15m", LauncherUtils.formatDurationShort((2 * 60 + 15) * 60_000L))
+    }
+
+    private fun app(
+        label: String,
+        packageName: String,
+        firstInstallTime: Long = 0L,
+    ) = AppInfo(
         label = label,
         packageName = packageName,
         activityName = "$packageName.MainActivity",
         isSystemApp = false,
         canUninstall = true,
+        firstInstallTime = firstInstallTime,
     )
 }

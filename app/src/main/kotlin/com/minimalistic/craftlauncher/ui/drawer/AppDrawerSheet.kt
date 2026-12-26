@@ -8,6 +8,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,25 +25,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,12 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
@@ -69,46 +66,43 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.minimalistic.craftlauncher.R
 import com.minimalistic.craftlauncher.data.model.AppInfo
-import com.minimalistic.craftlauncher.ui.components.AppIconImage
-import com.minimalistic.craftlauncher.util.AppIconLoader
+import com.minimalistic.craftlauncher.data.model.LauncherPreferences
+import com.minimalistic.craftlauncher.util.LauncherUtils
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppDrawerSheet(
     apps: List<AppInfo>,
+    recentlyInstalledApps: List<AppInfo>,
     pinnedPackageSet: Set<String>,
-    sectionIndices: Map<String, Int>,
+    preferences: LauncherPreferences,
     searchQuery: String,
-    gridColumns: Int,
-    autoFocusSearch: Boolean,
+    openWithKeyboard: Boolean,
     isDrawerFullyOpen: Boolean,
     isLoading: Boolean,
-    iconLoader: AppIconLoader,
     onSearchQueryChange: (String) -> Unit,
     onClearSearch: () -> Unit,
     onAppClick: (AppInfo) -> Unit,
     onAppLongPress: (AppInfo) -> Unit,
     onLaunchTopMatch: () -> Unit,
     onOpenSettings: () -> Unit,
-    onHeaderDragDelta: (Float) -> Unit,
-    onHeaderDragRelease: (Float) -> Unit,
+    onCloseDrawer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     val searchFocusRequester = remember { FocusRequester() }
     var activeLetterBubble by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(isDrawerFullyOpen, autoFocusSearch) {
-        if (isDrawerFullyOpen && autoFocusSearch) {
+    LaunchedEffect(isDrawerFullyOpen, openWithKeyboard) {
+        if (isDrawerFullyOpen && openWithKeyboard) {
             runCatching { searchFocusRequester.requestFocus() }
         } else if (!isDrawerFullyOpen) {
             focusManager.clearFocus(force = true)
@@ -116,269 +110,251 @@ fun AppDrawerSheet(
         }
     }
 
-    // Allows dragging down smoothly to close drawer when the grid is scrolled to the very top
-    val drawerNestedScroll = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                val atTop =
-                    gridState.firstVisibleItemIndex == 0 &&
-                        gridState.firstVisibleItemScrollOffset == 0
-                return if (atTop && available.y > 0f && source == NestedScrollSource.UserInput) {
-                    onHeaderDragDelta(available.y)
-                    Offset(0f, available.y)
-                } else {
-                    Offset.Zero
-                }
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (available.y > 400f) {
-                    onHeaderDragRelease(12f)
-                }
-                return super.onPostFling(consumed, available)
-            }
-        }
+    val showRecentSection = searchQuery.isBlank() && recentlyInstalledApps.isNotEmpty()
+    // Offset index into LazyColumn so A-Z scroll lands on the alphabetical app row
+    val alphaOffset = if (showRecentSection) recentlyInstalledApps.size + 2 else 0
+    val sectionIndices = remember(apps, alphaOffset) {
+        LauncherUtils.buildSectionIndices(apps).mapValues { (_, idx) -> idx + alphaOffset }
     }
 
+    var swipeDx by remember { mutableFloatStateOf(0f) }
+
     Surface(
-        modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { swipeDx = 0f },
+                    onHorizontalDrag = { _, dragAmount -> swipeDx += dragAmount },
+                    onDragEnd = {
+                        if (abs(swipeDx) > 120f) {
+                            focusManager.clearFocus()
+                            onCloseDrawer()
+                        }
+                    },
+                )
+            },
+        color = MaterialTheme.colorScheme.background,
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            // Draggable Handle + Search Header
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pointerInput(Unit) {
-                        var lastDelta = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { lastDelta = 0f },
-                            onVerticalDrag = { _, dragAmount ->
-                                lastDelta = dragAmount
-                                onHeaderDragDelta(dragAmount)
-                            },
-                            onDragEnd = { onHeaderDragRelease(lastDelta) },
-                            onDragCancel = { onHeaderDragRelease(0f) },
-                        )
-                    }
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = 10.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .width(38.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.outlineVariant),
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    DrawerSearchBar(
-                        query = searchQuery,
-                        focusRequester = searchFocusRequester,
-                        onQueryChange = onSearchQueryChange,
-                        onClear = onClearSearch,
-                        onSubmit = {
-                            focusManager.clearFocus()
-                            onLaunchTopMatch()
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-
-                    IconButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            onOpenSettings()
-                        },
-                        colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                        ),
-                        modifier = Modifier.size(44.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_settings),
-                            contentDescription = stringResource(R.string.settings_title),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top Search Bar (magnifying glass icon on the right)
+                DrawerSearchBar(
+                    query = searchQuery,
+                    focusRequester = searchFocusRequester,
+                    onQueryChange = onSearchQueryChange,
+                    onClear = onClearSearch,
+                    onSubmit = {
+                        focusManager.clearFocus()
+                        onLaunchTopMatch()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val headerText = if (searchQuery.isBlank()) {
-                        "ALL APPS · ${apps.size}"
-                    } else {
-                        "MATCHING APPS · ${apps.size}"
-                    }
-                    Text(
-                        text = headerText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 14.dp, bottom = 10.dp),
+                )
 
-                    if (pinnedPackageSet.isNotEmpty() && searchQuery.isBlank()) {
-                        Text(
-                            text = "● Pinned",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        isLoading -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(color = MaterialTheme.colorScheme.onBackground)
+                            }
+                        }
+
+                        apps.isEmpty() -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 32.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = if (searchQuery.isBlank()) {
+                                        "No apps to display"
+                                    } else {
+                                        "No apps matching \"$searchQuery\""
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    textAlign = TextAlign.Center,
+                                )
+                                if (searchQuery.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Surface(
+                                        onClick = onClearSearch,
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.background,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                    ) {
+                                        Text(
+                                            text = "CLEAR SEARCH",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        else -> {
+                            val showAlphabetRail = searchQuery.isBlank() && sectionIndices.size >= 3
+                            LazyColumn(
+                                state = listState,
+                                contentPadding = PaddingValues(
+                                    start = 24.dp,
+                                    end = if (showAlphabetRail) 46.dp else 24.dp,
+                                    top = 4.dp,
+                                    bottom = 76.dp,
+                                ),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                if (showRecentSection) {
+                                    item(key = "recent_header") {
+                                        Text(
+                                            text = stringResource(R.string.recently_installed),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
+                                        )
+                                    }
+
+                                    items(
+                                        items = recentlyInstalledApps,
+                                        key = { "recent_${it.packageName}" },
+                                    ) { app ->
+                                        TextAppRow(
+                                            app = app,
+                                            isPinned = app.packageName in pinnedPackageSet,
+                                            isBlocked = LauncherUtils.evaluateActiveBlock(
+                                                app.packageName,
+                                                app.label,
+                                                preferences,
+                                            ) != null,
+                                            onClick = {
+                                                focusManager.clearFocus()
+                                                onAppClick(app)
+                                            },
+                                            onLongClick = {
+                                                focusManager.clearFocus()
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onAppLongPress(app)
+                                            },
+                                        )
+                                    }
+
+                                    item(key = "recent_divider") {
+                                        HorizontalDivider(
+                                            thickness = 0.75.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant,
+                                            modifier = Modifier.padding(vertical = 10.dp),
+                                        )
+                                    }
+                                }
+
+                                items(
+                                    items = apps,
+                                    key = { "${it.packageName}/${it.activityName}" },
+                                ) { app ->
+                                    val isBlocked = LauncherUtils.evaluateActiveBlock(
+                                        app.packageName,
+                                        app.label,
+                                        preferences,
+                                    ) != null
+                                    TextAppRow(
+                                        app = app,
+                                        isPinned = app.packageName in pinnedPackageSet,
+                                        isBlocked = isBlocked,
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            onAppClick(app)
+                                        },
+                                        onLongClick = {
+                                            focusManager.clearFocus()
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onAppLongPress(app)
+                                        },
+                                    )
+                                }
+                            }
+
+                            if (showAlphabetRail) {
+                                AlphabetIndexRail(
+                                    letters = sectionIndices.keys.toList(),
+                                    activeLetter = activeLetterBubble,
+                                    onSelectLetter = { letter ->
+                                        activeLetterBubble = letter
+                                        val targetIndex = sectionIndices[letter] ?: return@AlphabetIndexRail
+                                        coroutineScope.launch {
+                                            listState.scrollToItem(targetIndex)
+                                        }
+                                    },
+                                    onRelease = { activeLetterBubble = null },
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .padding(end = 6.dp, bottom = 52.dp),
+                                )
+                            }
+
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = activeLetterBubble != null,
+                                enter = fadeIn(),
+                                exit = fadeOut(),
+                                modifier = Modifier.align(Alignment.Center),
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.background,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                    modifier = Modifier.size(64.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = activeLetterBubble.orEmpty(),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // Grid + A-Z Fast Index Rail
-            Box(
+            // Bottom-Right Settings Gear Icon
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.background.copy(alpha = 0.9f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .nestedScroll(drawerNestedScroll),
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 16.dp),
             ) {
-                when {
-                    isLoading -> {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-
-                    apps.isEmpty() -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 32.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = if (searchQuery.isBlank()) {
-                                    "No launchable apps found"
-                                } else {
-                                    "No apps matching \"$searchQuery\""
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center,
-                            )
-                            if (searchQuery.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Surface(
-                                    onClick = onClearSearch,
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                ) {
-                                    Text(
-                                        text = "Clear search",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    else -> {
-                        val showAlphabetRail = searchQuery.isBlank() && sectionIndices.size >= 3
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(gridColumns),
-                            state = gridState,
-                            contentPadding = PaddingValues(
-                                start = 12.dp,
-                                end = if (showAlphabetRail) 32.dp else 12.dp,
-                                top = 4.dp,
-                                bottom = 28.dp,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            items(
-                                items = apps,
-                                key = { "${it.packageName}/${it.activityName}" },
-                            ) { app ->
-                                AppDrawerItem(
-                                    app = app,
-                                    isPinned = app.packageName in pinnedPackageSet,
-                                    iconLoader = iconLoader,
-                                    onClick = {
-                                        focusManager.clearFocus()
-                                        onAppClick(app)
-                                    },
-                                    onLongClick = {
-                                        focusManager.clearFocus()
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onAppLongPress(app)
-                                    },
-                                )
-                            }
-                        }
-
-                        if (showAlphabetRail) {
-                            AlphabetIndexRail(
-                                letters = sectionIndices.keys.toList(),
-                                activeLetter = activeLetterBubble,
-                                onSelectLetter = { letter ->
-                                    activeLetterBubble = letter
-                                    val targetIndex = sectionIndices[letter] ?: return@AlphabetIndexRail
-                                    coroutineScope.launch {
-                                        gridState.scrollToItem(targetIndex)
-                                    }
-                                },
-                                onRelease = {
-                                    activeLetterBubble = null
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .padding(end = 6.dp),
-                            )
-                        }
-
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = activeLetterBubble != null,
-                            enter = fadeIn(),
-                            exit = fadeOut(),
-                            modifier = Modifier.align(Alignment.Center),
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shadowElevation = 6.dp,
-                                modifier = Modifier.size(64.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = activeLetterBubble.orEmpty(),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                IconButton(
+                    onClick = {
+                        focusManager.clearFocus()
+                        onOpenSettings()
+                    },
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_settings),
+                        contentDescription = stringResource(R.string.settings_title),
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }
@@ -394,33 +370,14 @@ private fun DrawerSearchBar(
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.height(46.dp),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = if (query.isNotEmpty()) {
-            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            null
-        },
-    ) {
+    Column(modifier = modifier) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp),
+                .fillMaxWidth()
+                .height(46.dp)
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_search),
-                contentDescription = null,
-                tint = if (query.isNotEmpty()) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(10.dp))
             Box(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart,
@@ -437,9 +394,9 @@ private fun DrawerSearchBar(
                     onValueChange = onQueryChange,
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.onBackground,
                     ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
                     modifier = Modifier
@@ -447,56 +404,87 @@ private fun DrawerSearchBar(
                         .focusRequester(focusRequester),
                 )
             }
+
             if (query.isNotEmpty()) {
                 Icon(
                     painter = painterResource(R.drawable.ic_close),
                     contentDescription = "Clear search",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(22.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onClear),
                 )
+                Spacer(modifier = Modifier.width(10.dp))
             }
+
+            // Magnifying glass icon on the right
+            Icon(
+                painter = painterResource(R.drawable.ic_search),
+                contentDescription = "Search",
+                tint = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.size(20.dp),
+            )
         }
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = if (query.isNotEmpty()) {
+                MaterialTheme.colorScheme.onBackground
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            },
+        )
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AppDrawerItem(
+private fun TextAppRow(
     app: AppInfo,
     isPinned: Boolean,
-    iconLoader: AppIconLoader,
+    isBlocked: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(8.dp))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(vertical = 6.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(vertical = 11.dp, horizontal = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIconImage(
-            app = app,
-            iconLoader = iconLoader,
-            size = 48.dp,
-            showPinnedIndicator = isPinned,
-        )
-        Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = app.label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = if (isPinned) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = if (isBlocked) {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.onBackground
+            },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f),
         )
+        if (isBlocked) {
+            Text(
+                text = "BLOCKED",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (isPinned) {
+            Text(
+                text = "•",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -508,11 +496,9 @@ private fun AlphabetIndexRail(
     onRelease: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var railHeightPx by androidx.compose.runtime.remember {
-        androidx.compose.runtime.mutableIntStateOf(1)
-    }
+    var railHeightPx by remember { mutableIntStateOf(1) }
 
-    Surface(
+    Column(
         modifier = modifier
             .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
             .pointerInput(letters) {
@@ -532,36 +518,31 @@ private fun AlphabetIndexRail(
                     onDragEnd = onRelease,
                     onDragCancel = onRelease,
                 )
-            },
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            letters.forEach { letter ->
-                val isSelected = letter == activeLetter
-                Text(
-                    text = letter,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                    ),
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable {
-                            onSelectLetter(letter)
-                            onRelease()
-                        }
-                        .padding(horizontal = 2.dp, vertical = 1.dp),
-                )
             }
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+    ) {
+        letters.forEach { letter ->
+            val isSelected = letter == activeLetter
+            Text(
+                text = letter,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                ),
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.onBackground
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable {
+                        onSelectLetter(letter)
+                        onRelease()
+                    }
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+            )
         }
     }
 }

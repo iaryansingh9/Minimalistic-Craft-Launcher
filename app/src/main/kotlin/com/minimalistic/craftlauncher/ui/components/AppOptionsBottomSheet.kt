@@ -1,6 +1,7 @@
 package com.minimalistic.craftlauncher.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,16 +33,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.minimalistic.craftlauncher.R
 import com.minimalistic.craftlauncher.data.model.AppInfo
-import com.minimalistic.craftlauncher.util.AppIconLoader
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppOptionsBottomSheet(
     app: AppInfo,
     isPinned: Boolean,
-    iconLoader: AppIconLoader,
+    isHidden: Boolean,
+    isMindfulMonitored: Boolean,
     onDismiss: () -> Unit,
     onTogglePin: () -> Unit,
+    onToggleHide: () -> Unit,
+    onToggleMindful: () -> Unit,
+    onBlockNow: () -> Unit,
     onAppInfo: () -> Unit,
     onUninstall: () -> Unit,
 ) {
@@ -50,8 +54,8 @@ fun AppOptionsBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(
@@ -62,35 +66,25 @@ fun AppOptionsBottomSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(bottom = 4.dp),
             ) {
-                AppIconImage(
-                    app = app,
-                    iconLoader = iconLoader,
-                    size = 50.dp,
-                    showPinnedIndicator = isPinned,
+                Text(
+                    text = app.label,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = app.label,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = app.packageName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = app.packageName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -99,16 +93,35 @@ fun AppOptionsBottomSheet(
             SheetActionButton(
                 iconRes = if (isPinned) R.drawable.ic_pin_off else R.drawable.ic_pin,
                 label = if (isPinned) "Unpin from Home Screen" else "Pin to Home Screen",
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                highlighted = true,
                 onClick = onTogglePin,
+            )
+
+            SheetActionButton(
+                iconRes = R.drawable.ic_timer,
+                label = if (isMindfulMonitored) {
+                    "Remove from Mindful Delay"
+                } else {
+                    "Add Mindful Launch Delay"
+                },
+                onClick = onToggleMindful,
+            )
+
+            SheetActionButton(
+                iconRes = R.drawable.ic_block,
+                label = "Block Now",
+                onClick = onBlockNow,
+            )
+
+            SheetActionButton(
+                iconRes = R.drawable.ic_close,
+                label = if (isHidden) "Show in App Drawer" else "Hide from App Drawer",
+                onClick = onToggleHide,
             )
 
             SheetActionButton(
                 iconRes = R.drawable.ic_info,
                 label = "App Info",
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.onSurface,
                 onClick = onAppInfo,
             )
 
@@ -116,16 +129,7 @@ fun AppOptionsBottomSheet(
                 iconRes = R.drawable.ic_delete,
                 label = if (app.canUninstall) "Uninstall" else "Uninstall (System App)",
                 subtitle = if (!app.canUninstall) "Pre-installed system apps cannot be removed" else null,
-                containerColor = if (app.canUninstall) {
-                    MaterialTheme.colorScheme.errorContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                contentColor = if (app.canUninstall) {
-                    MaterialTheme.colorScheme.onErrorContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                isDestructive = app.canUninstall,
                 enabled = app.canUninstall,
                 onClick = onUninstall,
             )
@@ -137,32 +141,42 @@ fun AppOptionsBottomSheet(
 private fun SheetActionButton(
     @DrawableRes iconRes: Int,
     label: String,
-    containerColor: Color,
-    contentColor: Color,
     onClick: () -> Unit,
     subtitle: String? = null,
+    highlighted: Boolean = false,
+    isDestructive: Boolean = false,
     enabled: Boolean = true,
 ) {
+    val borderColor = when {
+        highlighted -> MaterialTheme.colorScheme.outline
+        isDestructive -> MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+    val contentColor = when {
+        isDestructive -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onBackground
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .alpha(if (enabled) 1f else 0.6f)
+            .clip(RoundedCornerShape(50))
+            .alpha(if (enabled) 1f else 0.45f)
             .clickable(enabled = enabled, onClick = onClick),
-        color = containerColor,
-        shape = RoundedCornerShape(16.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, borderColor),
+        shape = RoundedCornerShape(50),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 18.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(14.dp))
             Column {
@@ -175,7 +189,7 @@ private fun SheetActionButton(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = contentColor.copy(alpha = 0.8f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

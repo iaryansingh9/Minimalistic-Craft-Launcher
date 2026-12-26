@@ -9,84 +9,126 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.minimalistic.craftlauncher.data.model.FontFamilyOption
+import com.minimalistic.craftlauncher.data.model.FontSizeScale
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 
-private val LightColorScheme = lightColorScheme(
-    primary = LightPrimary,
-    onPrimary = LightOnPrimary,
-    primaryContainer = LightPrimaryContainer,
-    onPrimaryContainer = LightOnPrimaryContainer,
-    secondary = LightSecondary,
-    onSecondary = LightOnSecondary,
-    secondaryContainer = LightSecondaryContainer,
-    onSecondaryContainer = LightOnSecondaryContainer,
-    tertiary = LightTertiary,
-    onTertiary = LightOnTertiary,
-    tertiaryContainer = LightTertiaryContainer,
-    onTertiaryContainer = LightOnTertiaryContainer,
-    error = LightError,
-    onError = LightOnError,
-    errorContainer = LightErrorContainer,
-    onErrorContainer = LightOnErrorContainer,
-    background = LightBackground,
-    onBackground = LightOnBackground,
-    surface = LightSurface,
-    onSurface = LightOnSurface,
-    surfaceVariant = LightSurfaceVariant,
-    onSurfaceVariant = LightOnSurfaceVariant,
-    outline = LightOutline,
-    outlineVariant = LightOutlineVariant,
-    surfaceContainerLowest = LightSurfaceContainerLowest,
-    surfaceContainerLow = LightSurfaceContainerLow,
-    surfaceContainer = LightSurfaceContainer,
-    surfaceContainerHigh = LightSurfaceContainerHigh,
-    surfaceContainerHighest = LightSurfaceContainerHighest,
+private val OledBlackColorScheme = darkColorScheme(
+    primary = OledWhite,
+    onPrimary = OledBlack,
+    primaryContainer = OledSurfaceHigh,
+    onPrimaryContainer = OledWhite,
+    secondary = OledMuted,
+    onSecondary = OledBlack,
+    secondaryContainer = OledSurface,
+    onSecondaryContainer = OledWhite,
+    error = OledError,
+    onError = OledBlack,
+    errorContainer = OledErrorContainer,
+    onErrorContainer = OledError,
+    background = OledBlack,
+    onBackground = OledWhite,
+    surface = OledBlack,
+    onSurface = OledWhite,
+    surfaceVariant = OledSurface,
+    onSurfaceVariant = OledMuted,
+    outline = OledWhite,
+    outlineVariant = OledHairline,
+    surfaceContainerLowest = OledBlack,
+    surfaceContainerLow = OledSurfaceLow,
+    surfaceContainer = OledSurface,
+    surfaceContainerHigh = OledSurfaceHigh,
+    surfaceContainerHighest = OledSurfaceHigh,
 )
 
-private val DarkColorScheme = darkColorScheme(
+private val DarkSlateColorScheme = darkColorScheme(
     primary = DarkPrimary,
     onPrimary = DarkOnPrimary,
-    primaryContainer = DarkPrimaryContainer,
-    onPrimaryContainer = DarkOnPrimaryContainer,
-    secondary = DarkSecondary,
-    onSecondary = DarkOnSecondary,
-    secondaryContainer = DarkSecondaryContainer,
-    onSecondaryContainer = DarkOnSecondaryContainer,
-    tertiary = DarkTertiary,
-    onTertiary = DarkOnTertiary,
-    tertiaryContainer = DarkTertiaryContainer,
-    onTertiaryContainer = DarkOnTertiaryContainer,
-    error = DarkError,
-    onError = DarkOnError,
-    errorContainer = DarkErrorContainer,
-    onErrorContainer = DarkOnErrorContainer,
+    primaryContainer = DarkSurfaceHigh,
+    onPrimaryContainer = DarkOnBackground,
+    secondary = DarkMuted,
+    onSecondary = DarkBackground,
+    secondaryContainer = DarkSurface,
+    onSecondaryContainer = DarkOnBackground,
+    error = OledError,
+    onError = OledBlack,
+    errorContainer = OledErrorContainer,
+    onErrorContainer = OledError,
     background = DarkBackground,
     onBackground = DarkOnBackground,
-    surface = DarkSurface,
-    onSurface = DarkOnSurface,
-    surfaceVariant = DarkSurfaceVariant,
-    onSurfaceVariant = DarkOnSurfaceVariant,
-    outline = DarkOutline,
-    outlineVariant = DarkOutlineVariant,
-    surfaceContainerLowest = DarkSurfaceContainerLowest,
-    surfaceContainerLow = DarkSurfaceContainerLow,
-    surfaceContainer = DarkSurfaceContainer,
-    surfaceContainerHigh = DarkSurfaceContainerHigh,
-    surfaceContainerHighest = DarkSurfaceContainerHighest,
+    surface = DarkBackground,
+    onSurface = DarkOnBackground,
+    surfaceVariant = DarkSurface,
+    onSurfaceVariant = DarkMuted,
+    outline = DarkOnBackground,
+    outlineVariant = DarkHairline,
+    surfaceContainerLowest = DarkBackground,
+    surfaceContainerLow = DarkSurfaceLow,
+    surfaceContainer = DarkSurface,
+    surfaceContainerHigh = DarkSurfaceHigh,
+    surfaceContainerHighest = DarkSurfaceHigh,
+)
+
+private val LightPaperColorScheme = lightColorScheme(
+    primary = LightPrimary,
+    onPrimary = LightOnPrimary,
+    primaryContainer = LightSurfaceHigh,
+    onPrimaryContainer = LightOnBackground,
+    secondary = LightMuted,
+    onSecondary = LightOnPrimary,
+    secondaryContainer = LightSurface,
+    onSecondaryContainer = LightOnBackground,
+    error = LightError,
+    onError = LightOnPrimary,
+    errorContainer = LightErrorContainer,
+    onErrorContainer = LightError,
+    background = LightBackground,
+    onBackground = LightOnBackground,
+    surface = LightBackground,
+    onSurface = LightOnBackground,
+    surfaceVariant = LightSurface,
+    onSurfaceVariant = LightMuted,
+    outline = LightPrimary,
+    outlineVariant = LightHairline,
+    surfaceContainerLowest = LightBackground,
+    surfaceContainerLow = LightSurfaceLow,
+    surfaceContainer = LightSurface,
+    surfaceContainerHigh = LightSurfaceHigh,
+    surfaceContainerHighest = LightSurfaceHigh,
 )
 
 @Composable
 fun MinimalisticCraftLauncherTheme(
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    themeMode: ThemeMode = ThemeMode.OLED_BLACK,
+    fontSizeScale: FontSizeScale = FontSizeScale.MEDIUM,
+    fontFamily: FontFamilyOption = FontFamilyOption.SANS_SERIF,
     content: @Composable () -> Unit,
 ) {
-    val darkTheme = when (themeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+    val systemDark = isSystemInDarkTheme()
+    val useLightBars: Boolean
+    val colorScheme = when (themeMode) {
+        ThemeMode.OLED_BLACK -> {
+            useLightBars = false
+            OledBlackColorScheme
+        }
+        ThemeMode.DARK -> {
+            useLightBars = false
+            DarkSlateColorScheme
+        }
+        ThemeMode.LIGHT -> {
+            useLightBars = true
+            LightPaperColorScheme
+        }
+        ThemeMode.SYSTEM -> {
+            if (systemDark) {
+                useLightBars = false
+                OledBlackColorScheme
+            } else {
+                useLightBars = true
+                LightPaperColorScheme
+            }
+        }
     }
-
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -94,15 +136,15 @@ fun MinimalisticCraftLauncherTheme(
             val window = (view.context as? Activity)?.window
             if (window != null) {
                 val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = !darkTheme
-                controller.isAppearanceLightNavigationBars = !darkTheme
+                controller.isAppearanceLightStatusBars = useLightBars
+                controller.isAppearanceLightNavigationBars = useLightBars
             }
         }
     }
 
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = Typography,
+        typography = buildLauncherTypography(fontSizeScale, fontFamily),
         content = content,
     )
 }

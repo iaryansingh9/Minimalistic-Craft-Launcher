@@ -1,12 +1,11 @@
 <resources>
     <string name="app_name">Minimalistic Craft Launcher</string>
-    <string name="app_version">1.0.0</string>
-    <string name="swipe_up_for_apps">Swipe up for apps</string>
+    <string name="app_version">2.0.0</string>
     <string name="search_apps_hint">Search apps…</string>
-    <string name="pin_empty_hint">Long-press any app in the drawer to pin favorites here</string>
+    <string name="recently_installed">Recently installed</string>
     <string name="settings_title">Settings</string>
-    <string name="default_launcher_active">Active default launcher</string>
-    <string name="default_launcher_inactive">Not set as default home app</string>
-    <string name="offline_guarantee_title">100% Offline • Local Storage</string>
-    <string name="offline_guarantee_desc">Zero internet permissions, zero analytics, and all preferences saved locally via Jetpack DataStore.</string>
+    <string name="accessibility_service_label">Minimalistic Craft Precision Mode</string>
+    <string name="accessibility_service_description">Runs 100% locally on your device to detect opened apps for Mindful Launch Delay, App Blocking, In-App Reminders, Short Videos/Reels blocking, and optional Double-Tap to Lock. No data leaves your device.</string>
+    <string name="notification_listener_label">Minimalistic Craft Notification Filter</string>
+    <string name="short_videos_blocked_toast">Short videos blocked by Minimalistic Craft Launcher</string>
 </resources>

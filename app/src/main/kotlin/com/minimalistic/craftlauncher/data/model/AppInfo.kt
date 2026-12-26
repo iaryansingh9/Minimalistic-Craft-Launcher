@@ -1,8 +1,12 @@
 package com.minimalistic.craftlauncher.data.model
 
+enum class AppCategory {
+    PRODUCTIVITY,
+    OTHER,
+}
+
 /**
  * Immutable representation of a launchable application installed on the device.
- * Icons are loaded and cached separately to keep state comparisons lightweight.
  */
 data class AppInfo(
     val label: String,
@@ -10,6 +14,8 @@ data class AppInfo(
     val activityName: String,
     val isSystemApp: Boolean,
     val canUninstall: Boolean,
+    val firstInstallTime: Long = 0L,
+    val category: AppCategory = AppCategory.OTHER,
 ) {
     val indexLetter: String
         get() {
