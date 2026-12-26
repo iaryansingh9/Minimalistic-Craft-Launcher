@@ -1,55 +1,63 @@
 package com.minimalistic.craftlauncher.ui
 
 import android.app.Activity
-import android.app.role.RoleManager
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.minimalistic.craftlauncher.data.model.HomeRingMode
 import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
 import com.minimalistic.craftlauncher.ui.blocking.BlockNowScreen
 import com.minimalistic.craftlauncher.ui.blocking.BlockedInterceptScreen
@@ -70,148 +78,173 @@ import com.minimalistic.craftlauncher.ui.settings.SettingsScreen
 import com.minimalistic.craftlauncher.ui.theme.MinimalisticCraftLauncherTheme
 import com.minimalistic.craftlauncher.ui.widgets.HomeWidgetsScreen
 import com.minimalistic.craftlauncher.util.AppWidgetHostManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 
 @Composable
-fun LauncherApp(
-    viewModel: LauncherViewModel,
-) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+fun LauncherApp(viewModel: LauncherViewModel) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val snackbarHostState = remember { SnackbarHostState() }
-    var blockNowInitialPackage by remember { mutableStateOf<String?>(null) }
-    var batteryPercent by remember { mutableIntStateOf(100) }
+    val coroutineScope = rememberCoroutineScope()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val prefs = uiState.preferences
 
+    val snackbarHostState = remember { SnackbarHostState() }
     val widgetHostManager = remember(context) { AppWidgetHostManager(context) }
+
+    var batteryPercent by remember { mutableIntStateOf(100) }
+    var blockNowPreselectedPackage by remember { mutableStateOf<String?>(null) }
+    var drawerSearchTrigger by remember { mutableIntStateOf(0) }
+
+    // Pending Android widget state during bind/configure activity flow
     var pendingWidgetProvider by remember { mutableStateOf<AppWidgetProviderInfo?>(null) }
     var pendingWidgetId by remember { mutableIntStateOf(AppWidgetManager.INVALID_APPWIDGET_ID) }
 
-    val widgetConfigureLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        val provider = pendingWidgetProvider
-        val widgetId = pendingWidgetId
-        if (result.resultCode == Activity.RESULT_OK && provider != null && widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            viewModel.addHostedWidget(
-                HostedWidgetRecord(
-                    appWidgetId = widgetId,
-                    providerPackage = provider.provider.packageName,
-                    providerClass = provider.provider.className,
-                    label = widgetHostManager.loadProviderLabel(provider),
-                ),
-            )
-            viewModel.showMessage("Added widget: ${widgetHostManager.loadProviderLabel(provider)}")
-        } else if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            widgetHostManager.deleteAppWidgetId(widgetId)
-        }
+    val finalizeHostedWidget: (AppWidgetProviderInfo, Int) -> Unit = { info, widgetId ->
+        val label = widgetHostManager.loadProviderLabel(info)
+        viewModel.addHostedWidget(
+            HostedWidgetRecord(
+                appWidgetId = widgetId,
+                providerPackage = info.provider.packageName,
+                providerClass = info.provider.className,
+                label = label,
+            ),
+        )
+        viewModel.showMessage("Added $label widget")
         pendingWidgetProvider = null
         pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
     }
 
-    val widgetBindLauncher = rememberLauncherForActivityResult(
+    val configureWidgetLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) { result ->
-        val provider = pendingWidgetProvider
-        val widgetId = pendingWidgetId
-        if (result.resultCode == Activity.RESULT_OK && provider != null && widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            val configureIntent = widgetHostManager.createConfigureIntent(provider, widgetId)
-            if (configureIntent != null) {
-                runCatching { widgetConfigureLauncher.launch(configureIntent) }
-                    .onFailure { widgetHostManager.deleteAppWidgetId(widgetId) }
-            } else {
-                viewModel.addHostedWidget(
-                    HostedWidgetRecord(
-                        appWidgetId = widgetId,
-                        providerPackage = provider.provider.packageName,
-                        providerClass = provider.provider.className,
-                        label = widgetHostManager.loadProviderLabel(provider),
-                    ),
-                )
-                viewModel.showMessage("Added widget: ${widgetHostManager.loadProviderLabel(provider)}")
-                pendingWidgetProvider = null
-                pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
-            }
+        val info = pendingWidgetProvider
+        val id = pendingWidgetId
+        if (result.resultCode == Activity.RESULT_OK && info != null && id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            finalizeHostedWidget(info, id)
         } else {
-            if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                widgetHostManager.deleteAppWidgetId(widgetId)
+            if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                widgetHostManager.deleteAppWidgetId(id)
             }
             pendingWidgetProvider = null
             pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
         }
     }
 
-    val addAndroidWidget: (AppWidgetProviderInfo) -> Unit = { provider ->
-        val appWidgetId = widgetHostManager.allocateAppWidgetId()
-        val allowed = widgetHostManager.bindAppWidgetIfAllowed(appWidgetId, provider.provider)
-        if (allowed) {
-            val configureIntent = widgetHostManager.createConfigureIntent(provider, appWidgetId)
-            if (configureIntent != null) {
-                pendingWidgetProvider = provider
-                pendingWidgetId = appWidgetId
-                runCatching { widgetConfigureLauncher.launch(configureIntent) }
-                    .onFailure { widgetHostManager.deleteAppWidgetId(appWidgetId) }
-            } else {
-                viewModel.addHostedWidget(
-                    HostedWidgetRecord(
-                        appWidgetId = appWidgetId,
-                        providerPackage = provider.provider.packageName,
-                        providerClass = provider.provider.className,
-                        label = widgetHostManager.loadProviderLabel(provider),
-                    ),
-                )
-                viewModel.showMessage("Added widget: ${widgetHostManager.loadProviderLabel(provider)}")
-            }
-        } else {
-            pendingWidgetProvider = provider
-            pendingWidgetId = appWidgetId
-            runCatching { widgetBindLauncher.launch(widgetHostManager.createBindIntent(appWidgetId, provider.provider)) }
-                .onFailure { widgetHostManager.deleteAppWidgetId(appWidgetId) }
-        }
-    }
-
-    val roleLauncher = rememberLauncherForActivityResult(
+    val bindWidgetLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
-    ) {
-        viewModel.refreshDefaultLauncherStatus()
-    }
-
-    val requestDefaultLauncher: () -> Unit = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val roleManager = context.getSystemService(RoleManager::class.java)
-            if (roleManager != null &&
-                roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
-                !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
-            ) {
-                roleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+    ) { result ->
+        val info = pendingWidgetProvider
+        val id = pendingWidgetId
+        if (result.resultCode == Activity.RESULT_OK && info != null && id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            val configureIntent = widgetHostManager.createConfigureIntent(info, id)
+            if (configureIntent != null) {
+                runCatching { configureWidgetLauncher.launch(configureIntent) }.onFailure {
+                    finalizeHostedWidget(info, id)
+                }
             } else {
-                viewModel.openHomeSettings()
+                finalizeHostedWidget(info, id)
             }
         } else {
-            viewModel.openHomeSettings()
+            if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                widgetHostManager.deleteAppWidgetId(id)
+            }
+            pendingWidgetProvider = null
+            pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
         }
     }
 
-    DisposableEffect(lifecycleOwner, widgetHostManager) {
+    val startAddWidgetFlow: (AppWidgetProviderInfo) -> Unit = { info ->
+        val newId = widgetHostManager.allocateAppWidgetId()
+        pendingWidgetProvider = info
+        pendingWidgetId = newId
+        if (widgetHostManager.bindAppWidgetIfAllowed(newId, info.provider)) {
+            val configureIntent = widgetHostManager.createConfigureIntent(info, newId)
+            if (configureIntent != null) {
+                runCatching { configureWidgetLauncher.launch(configureIntent) }.onFailure {
+                    finalizeHostedWidget(info, newId)
+                }
+            } else {
+                finalizeHostedWidget(info, newId)
+            }
+        } else {
+            val bindIntent = widgetHostManager.createBindIntent(newId, info.provider)
+            runCatching { bindWidgetLauncher.launch(bindIntent) }.onFailure {
+                widgetHostManager.deleteAppWidgetId(newId)
+                pendingWidgetProvider = null
+                pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+                viewModel.showMessage("Unable to bind ${widgetHostManager.loadProviderLabel(info)}")
+            }
+        }
+    }
+
+    // Local offline 4K wallpaper image picker (copies chosen image privately into filesDir)
+    val wallpaperPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val savedPath = withContext(Dispatchers.IO) {
+                    copyWallpaperToInternalStorage(context.filesDir, context.contentResolver.openInputStream(uri))
+                }
+                if (savedPath != null) {
+                    viewModel.setCustomWallpaperPath(savedPath)
+                    viewModel.showMessage("Wallpaper updated")
+                } else {
+                    viewModel.showMessage("Could not read selected image")
+                }
+            }
+        }
+    }
+
+    val wallpaperBitmap by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = prefs.customWallpaperPath,
+    ) {
+        val path = prefs.customWallpaperPath
+        value = if (path.isNullOrBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                decodeScaledWallpaperBitmap(path)
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> widgetHostManager.startListening()
-                Lifecycle.Event.ON_STOP -> widgetHostManager.stopListening()
-                Lifecycle.Event.ON_RESUME -> {
-                    viewModel.refreshDefaultLauncherStatus()
-                    viewModel.refreshInstalledApps()
+                Lifecycle.Event.ON_START -> {
+                    widgetHostManager.startListening()
                     viewModel.refreshPermissionsAndUsage()
+                    viewModel.refreshDefaultLauncherStatus()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    viewModel.refreshPermissionsAndUsage()
+                    viewModel.refreshDefaultLauncherStatus()
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    widgetHostManager.stopListening()
                 }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            widgetHostManager.stopListening()
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(uiState.isDrawerOpen, uiState.openDrawerWithKeyboard) {
+        if (uiState.isDrawerOpen && uiState.openDrawerWithKeyboard) {
+            drawerSearchTrigger += 1
+        }
+    }
+
+    LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
                 is LauncherViewModel.LauncherEvent.ShowMessage -> {
@@ -221,337 +254,463 @@ fun LauncherApp(
         }
     }
 
-    BackHandler(enabled = true) {
+    val showOnboardingOnFirstLaunch = uiState.isPreferencesLoaded &&
+        !prefs.onboardingCompleted &&
+        uiState.activeSubScreen == null
+    val effectiveSubScreen = when {
+        uiState.activeSubScreen != null -> uiState.activeSubScreen
+        showOnboardingOnFirstLaunch -> LauncherSubScreen.ONBOARDING
+        else -> null
+    }
+
+    BackHandler(
+        enabled = uiState.blockedIntercept != null ||
+            uiState.mindfulPromptApp != null ||
+            uiState.selectedAppForMenu != null ||
+            effectiveSubScreen != null ||
+            uiState.isDrawerOpen,
+    ) {
         when {
             uiState.blockedIntercept != null -> viewModel.dismissBlockedIntercept()
             uiState.mindfulPromptApp != null -> viewModel.cancelMindfulDelay()
             uiState.selectedAppForMenu != null -> viewModel.dismissAppOptions()
-            uiState.activeSubScreen != null -> {
-                if (uiState.activeSubScreen == LauncherSubScreen.ONBOARDING) {
-                    viewModel.completeOnboarding()
-                } else {
-                    viewModel.navigateBackFromSubScreen()
-                }
-            }
+            uiState.activeSubScreen != null -> viewModel.navigateBackFromSubScreen()
+            showOnboardingOnFirstLaunch -> viewModel.completeOnboarding()
             uiState.isDrawerOpen -> viewModel.closeDrawer()
         }
     }
 
-    val monochromeModifier = if (uiState.preferences.monochromeMode) {
-        Modifier
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                val matrix = ColorMatrix().apply { setToSaturation(0f) }
-                val paint = Paint().apply { colorFilter = ColorFilter.colorMatrix(matrix) }
-                drawIntoCanvas { canvas ->
-                    canvas.saveLayer(
-                        androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
-                        paint,
-                    )
-                    drawContent()
-                    canvas.restore()
-                }
-            }
-    } else {
-        Modifier
-    }
-
     MinimalisticCraftLauncherTheme(
-        themeMode = uiState.preferences.themeMode,
-        monochromeMode = uiState.preferences.monochromeMode,
-        fontSizeScale = uiState.preferences.fontSizeScale,
-        fontFamily = uiState.preferences.fontFamily,
+        themeMode = prefs.themeMode,
+        customBgColorArgb = prefs.customBgColorArgb,
+        customAccentColorArgb = prefs.customAccentColorArgb,
+        hasWallpaper = wallpaperBitmap != null,
+        glassEffectEnabled = prefs.glassEffectEnabled,
+        monochromeMode = prefs.monochromeMode,
+        fontSizeScale = prefs.fontSizeScale,
+        fontFamily = prefs.fontFamily,
     ) {
+        val shouldBlurWallpaper = wallpaperBitmap != null &&
+            prefs.glassEffectEnabled &&
+            (uiState.isDrawerOpen || effectiveSubScreen != null)
+        val animatedWallpaperBlur by animateDpAsState(
+            targetValue = if (shouldBlurWallpaper) 26.dp else 0.dp,
+            animationSpec = tween(durationMillis = 220),
+            label = "wallpaper_glass_blur",
+        )
+        val homeParallaxScale by animateFloatAsState(
+            targetValue = if (uiState.isDrawerOpen || effectiveSubScreen != null) 0.96f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+            label = "home_parallax_scale",
+        )
+        val monoWallpaperFilter = remember(prefs.monochromeMode) {
+            if (prefs.monochromeMode) {
+                ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+            } else {
+                null
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(monochromeModifier),
+                .background(MaterialTheme.colorScheme.background),
         ) {
-            HomeScreen(
-                pinnedApps = uiState.pinnedApps,
-                preferences = uiState.preferences,
-                usageSummary = uiState.usageSummary,
-                widgetHostManager = widgetHostManager,
-                isDefaultLauncher = uiState.isDefaultLauncher,
-                onOpenDrawer = { viewModel.openDrawer() },
-                onSwipeUpGesture = { viewModel.onSwipeUpGesture() },
-                onSwipeDownGesture = { viewModel.onSwipeDownGesture() },
-                onSwipeLeftGesture = { viewModel.onSwipeLeftGesture() },
-                onSwipeRightGesture = { viewModel.onSwipeRightGesture() },
-                onDoubleTapHome = { viewModel.onDoubleTapHome() },
-                onOpenSettings = { viewModel.openSettings() },
-                onOpenHabits = { viewModel.openSubScreen(LauncherSubScreen.HABIT_TRACKER) },
-                onOpenBlockNow = { viewModel.openSubScreen(LauncherSubScreen.BLOCK_NOW) },
-                onCycleRingMode = {
-                    val modes = HomeRingMode.entries
-                    val next = modes[(modes.indexOf(uiState.preferences.homeRingMode) + 1) % modes.size]
-                    viewModel.setHomeRingMode(next)
-                    viewModel.showMessage("Ring indicator: ${next.label}")
-                },
-                onTogglePrimaryHabitToday = { viewModel.completePrimaryHabitToday() },
-                onSetDefaultLauncher = requestDefaultLauncher,
-                onAppClick = { viewModel.launchApp(it) },
-                onAppLongPress = { viewModel.openAppOptions(it) },
-                onClockClick = { viewModel.onClockShortcutClick() },
-                onCalendarClick = { viewModel.openCalendarApp() },
-                onDialerClick = { viewModel.onDialerShortcutClick() },
-                onCameraClick = { viewModel.onCameraShortcutClick() },
-                onBatteryPercentChanged = { batteryPercent = it },
-            )
-
-            // Vertical bottom-to-top App Drawer transition (matches swipe-up gesture)
-            AnimatedVisibility(
-                visible = uiState.isDrawerOpen,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-            ) {
-                AppDrawerSheet(
-                    apps = uiState.filteredApps,
-                    recentlyInstalledApps = uiState.recentlyInstalledApps,
-                    pinnedPackageSet = uiState.pinnedPackageSet,
-                    preferences = uiState.preferences,
-                    searchQuery = uiState.searchQuery,
-                    openWithKeyboard = uiState.openDrawerWithKeyboard,
-                    isDrawerFullyOpen = uiState.isDrawerOpen,
-                    isLoading = uiState.isLoading,
-                    onSearchQueryChange = { viewModel.onSearchQueryChange(it) },
-                    onClearSearch = { viewModel.clearSearch() },
-                    onAppClick = { viewModel.launchApp(it) },
-                    onAppLongPress = { viewModel.openAppOptions(it) },
-                    onLaunchTopMatch = { viewModel.launchTopSearchMatch() },
-                    onOpenSettings = { viewModel.openSettings() },
-                    onCloseDrawer = { viewModel.closeDrawer() },
+            // Optional local 4K wallpaper with adaptive iOS frosted blur when Drawer or Settings open
+            wallpaperBitmap?.let { bmp ->
+                Image(
+                    bitmap = bmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    colorFilter = monoWallpaperFilter,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && animatedWallpaperBlur > 0.dp) {
+                                Modifier.blur(animatedWallpaperBlur)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
 
-            AnimatedVisibility(
-                visible = uiState.activeSubScreen != null,
-                enter = slideInHorizontally { it } + fadeIn(),
-                exit = slideOutHorizontally { it } + fadeOut(),
-            ) {
-                when (uiState.activeSubScreen) {
-                    LauncherSubScreen.SETTINGS -> SettingsScreen(
-                        preferences = uiState.preferences,
-                        installedApps = uiState.installedApps,
-                        permissionStatus = uiState.permissionStatus,
-                        isDefaultLauncher = uiState.isDefaultLauncher,
-                        onBack = { viewModel.closeSettings() },
-                        onNavigateSubScreen = { screen ->
-                            if (screen == LauncherSubScreen.BLOCK_NOW) {
-                                blockNowInitialPackage = null
-                            }
-                            viewModel.openSubScreen(screen)
-                        },
-                        onMonochromeChange = { enabled ->
-                            viewModel.setMonochromeMode(enabled)
-                            viewModel.showMessage(
-                                if (enabled) "Monochrome mode ON (grayscale active)" else "Monochrome mode OFF",
-                            )
-                        },
-                        onThemeModeChange = { viewModel.setThemeMode(it) },
-                        onFontSizeChange = { viewModel.setFontSizeScale(it) },
-                        onFontFamilyChange = { viewModel.setFontFamily(it) },
-                        onClockStyleChange = { viewModel.setClockStyle(it) },
-                        onHomeRingModeChange = { viewModel.setHomeRingMode(it) },
-                        onClockFormatChange = { viewModel.setClockFormat(it) },
-                        onDateFormatChange = { viewModel.setDateFormat(it) },
-                        onChargingAnimationChange = { viewModel.setShowChargingAnimation(it) },
-                        onAutoKeyboardChange = { viewModel.setAutoFocusSearch(it) },
-                        onMatchingLockScreenChange = { viewModel.setMatchingLockScreenBackground(it) },
-                        onToggleHiddenApp = { viewModel.toggleHiddenApp(it) },
-                        onPhoneShortcutChange = { viewModel.setPhoneShortcutPackage(it) },
-                        onCameraShortcutChange = { viewModel.setCameraShortcutPackage(it) },
-                        onAlarmShortcutChange = { viewModel.setAlarmShortcutPackage(it) },
-                        onSwipeUpGestureChange = { viewModel.setSwipeUpGesture(it) },
-                        onSwipeDownGestureChange = { viewModel.setSwipeDownGesture(it) },
-                        onSwipeLeftGestureChange = { viewModel.setSwipeLeftGesture(it) },
-                        onSwipeRightGestureChange = { viewModel.setSwipeRightGesture(it) },
-                        onDoubleTapLockChange = { viewModel.setDoubleTapToLock(it) },
-                        onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings() },
-                        onExitLauncher = { viewModel.openHomeSettings() },
-                        onOpenDeviceSettings = { viewModel.openDeviceSettings() },
-                        onOpenWallpaperPicker = { viewModel.openWallpaperPicker() },
-                        onResetPreferences = { viewModel.resetPreferences() },
-                    )
+            Scaffold(
+                containerColor = Color.Transparent,
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.navigationBarsPadding(),
+                    ) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                            contentColor = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                },
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = 0.dp),
+                ) {
+                    val unusedTopZero = innerPadding.calculateTopPadding()
 
-                    LauncherSubScreen.ONBOARDING -> OnboardingScreen(
-                        permissionStatus = uiState.permissionStatus,
-                        onRequestUsageAccess = { viewModel.openUsageAccessSettings() },
-                        onRequestOverlay = { viewModel.openOverlayPermissionSettings() },
-                        onRequestAccessibility = { viewModel.openAccessibilitySettings() },
-                        onRequestNotificationListener = { viewModel.openNotificationListenerSettings() },
-                        onRequestBatteryOptimization = { viewModel.openBatteryOptimizationSettings() },
-                        onFinishSetup = { viewModel.completeOnboarding() },
-                    )
-
-                    LauncherSubScreen.MINDFUL_DELAY -> MindfulDelayScreen(
-                        preferences = uiState.preferences,
-                        installedApps = uiState.installedApps,
-                        isPrecisionModeActive = uiState.permissionStatus.accessibilityPrecision,
-                        hasOverlayPermission = uiState.permissionStatus.overlayPermission,
-                        onBack = { viewModel.navigateBackFromSubScreen() },
-                        onOpenPrecisionSettings = { viewModel.openAccessibilitySettings() },
-                        onOpenOverlaySettings = { viewModel.openOverlayPermissionSettings() },
-                        onInAppReminderChange = { viewModel.setInAppReminderActive(it) },
-                        onFloatingProgressBarChange = { viewModel.setFloatingProgressBar(it) },
-                        onFloatingProgressBarAllAppsChange = { viewModel.setFloatingProgressBarAllApps(it) },
-                        onMindfulDelayEnabledChange = { viewModel.setMindfulLaunchDelayEnabled(it) },
-                        onMindfulDelaySecondsChange = { viewModel.setMindfulDelaySeconds(it) },
-                        onReminderIntervalChange = { viewModel.setReminderIntervalMinutes(it) },
-                        onTimeOverActionChange = { viewModel.setTimeOverAction(it) },
-                        onExitAndBlockMinutesChange = { viewModel.setExitAndBlockMinutes(it) },
-                        onToggleAppMonitored = { viewModel.toggleMindfulMonitoredApp(it) },
-                    )
-
-                    LauncherSubScreen.BLOCK_NOW -> BlockNowScreen(
-                        installedApps = uiState.installedApps,
-                        activeBlockedApps = uiState.preferences.blockedApps,
-                        usageSummary = uiState.usageSummary,
-                        initialSelectedPackage = blockNowInitialPackage,
-                        onBack = { viewModel.navigateBackFromSubScreen() },
-                        onGrantUsageAccess = { viewModel.openUsageAccessSettings() },
-                        onBlockApps = { apps, hours -> viewModel.blockAppsForDuration(apps, hours) },
-                        onUnblockApp = { viewModel.unblockApp(it) },
-                    )
-
-                    LauncherSubScreen.BLOCKING_SCHEDULES -> BlockingSchedulesScreen(
-                        schedules = uiState.preferences.blockingSchedules,
-                        installedApps = uiState.installedApps,
-                        onBack = { viewModel.navigateBackFromSubScreen() },
-                        onToggleSchedule = { viewModel.toggleScheduleEnabled(it) },
-                        onSaveSchedule = { viewModel.upsertSchedule(it) },
-                        onDeleteSchedule = { viewModel.deleteSchedule(it) },
-                    )
-
-                    LauncherSubScreen.SHORT_VIDEOS -> ShortVideosBlockerScreen(
-                        preferences = uiState.preferences,
-                        isPrecisionModeActive = uiState.permissionStatus.accessibilityPrecision,
-                        onBack = { viewModel.navigateBackFromSubScreen() },
-                        onOpenPrecisionSettings = { viewModel.openAccessibilitySettings() },
-                        onMasterEnabledChange = { viewModel.setShortVideosMasterEnabled(it) },
-                        onInstagramReelsChange = { viewModel.setBlockInstagramReels(it) },
-                        onYoutubeShortsChange = { viewModel.setBlockYoutubeShorts(it) },
-                        onFacebookReelsChange = { viewModel.setBlockFacebookReels(it) },
-                        onSnapchatSpotlightChange = { viewModel.setBlockSnapchatSpotlight(it) },
-                    )
-
-                    LauncherSubScreen.SCREEN_TIME -> ScreenTimeScreen(
-                        usageSummary = uiState.usageSummary,
-                        onBack = { viewModel.navigateBackFromSubScreen() },
-                        onGrantUsageAccess = { viewModel.openUsageAccessSettings() },
-                        onOpenSchedules = { viewModel.openSubScreen(LauncherSubScreen.BLOCKING_SCHEDULES) },
-                        onOpenNotificationFilter = { viewModel.openSubScreen(LauncherSubScreen.NOTIFICATION_FILTER) },
-                    )
-
-                    LauncherSubScreen.NOTIFICATION_FILTER -> NotificationFilterScreen(
-                        preferences = uiState.preferences,
-                        installedApps = uiState.installedApps,
-                        filteredNotifications = uiState.filteredNotifications,
-                        hasListenerPermission = uiState.permissionStatus.notificationListener,
-                        onBack = { viewModel.navigateBackFromSubScreen() },
-                        onGrantListenerAccess = { viewModel.openNotificationListenerSettings() },
-                        onFilterEnabledChange = { viewModel.setNotificationFilterEnabled(it) },
-                        onOngoingSummaryChange = { viewModel.setNotificationOngoingSummary(it) },
-                        onToggleAppFiltered = { viewModel.toggleFilteredNotificationApp(it) },
-                        onClearNotifications = { viewModel.clearFilteredNotifications() },
-                        onOpenNotificationApp = { viewModel.openFilteredNotificationApp(it) },
-                    )
-
-                    LauncherSubScreen.HABIT_TRACKER -> HabitTrackerScreen(
-                        habits = uiState.preferences.habits,
-                        homeRingMode = uiState.preferences.homeRingMode,
-                        onBack = { viewModel.navigateBackFromSubScreen() },
-                        onSelectRingMode = { viewModel.setHomeRingMode(it) },
-                        onToggleHabitToday = { id, iso -> viewModel.toggleHabitDate(id, iso) },
-                        onSetPrimaryHabit = { viewModel.setPrimaryHabit(it) },
-                        onSaveHabit = { viewModel.upsertHabit(it) },
-                        onDeleteHabit = { viewModel.deleteHabit(it) },
-                    )
-
-                    LauncherSubScreen.WIDGETS_MANAGER -> HomeWidgetsScreen(
-                        preferences = uiState.preferences,
+                    // Base layer: Minimalist Craft Home Screen (smooth subtle scale when overlay sheets appear)
+                    HomeScreen(
+                        pinnedApps = uiState.pinnedApps,
+                        preferences = prefs,
                         usageSummary = uiState.usageSummary,
                         widgetHostManager = widgetHostManager,
-                        batteryPercent = batteryPercent,
-                        onBack = { viewModel.navigateBackFromSubScreen() },
-                        onShowHomeWidgetsChange = { viewModel.setShowHomeWidgets(it) },
-                        onToggleBuiltInWidget = { viewModel.toggleBuiltInWidget(it) },
-                        onRequestAddAndroidWidget = addAndroidWidget,
+                        onAppClick = viewModel::launchApp,
+                        onAppLongPress = viewModel::openAppOptions,
+                        onOpenDrawer = { viewModel.openDrawer(focusSearch = false) },
+                        onOpenSettings = viewModel::openSettings,
+                        onSwipeUpGesture = viewModel::onSwipeUpGesture,
+                        onSwipeDownGesture = viewModel::onSwipeDownGesture,
+                        onSwipeLeftGesture = viewModel::onSwipeLeftGesture,
+                        onSwipeRightGesture = viewModel::onSwipeRightGesture,
+                        onDoubleTapLock = viewModel::onDoubleTapHome,
+                        onOpenDialer = viewModel::onDialerShortcutClick,
+                        onOpenCamera = viewModel::onCameraShortcutClick,
+                        onOpenAlarm = viewModel::onClockShortcutClick,
+                        onTogglePrimaryHabitToday = viewModel::completePrimaryHabitToday,
+                        onOpenHabits = { viewModel.openSubScreen(LauncherSubScreen.HABIT_TRACKER) },
+                        onOpenBlockNow = { viewModel.openSubScreen(LauncherSubScreen.BLOCK_NOW) },
+                        onBuiltInWidgetSizeChange = viewModel::setBuiltInWidgetSize,
+                        onHostedWidgetSizeChange = viewModel::setHostedWidgetSize,
                         onRemoveHostedWidget = { widgetId ->
                             widgetHostManager.deleteAppWidgetId(widgetId)
                             viewModel.removeHostedWidget(widgetId)
                         },
-                        onTogglePrimaryHabitToday = { viewModel.completePrimaryHabitToday() },
-                        onOpenHabits = { viewModel.openSubScreen(LauncherSubScreen.HABIT_TRACKER) },
-                        onOpenBlockNow = { viewModel.openSubScreen(LauncherSubScreen.BLOCK_NOW) },
+                        onToggleBuiltInWidget = viewModel::toggleBuiltInWidget,
+                        onBatteryPercentChange = { batteryPercent = it },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val _ignore = unusedTopZero
+                                scaleX = homeParallaxScale
+                                scaleY = homeParallaxScale
+                            },
                     )
 
-                    null -> Unit
-                }
-            }
+                    // Vertical App Drawer rising smoothly from bottom edge
+                    AnimatedVisibility(
+                        visible = uiState.isDrawerOpen && effectiveSubScreen == null,
+                        enter = slideInVertically(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                            initialOffsetY = { it },
+                        ) + fadeIn(tween(180)),
+                        exit = slideOutVertically(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                            targetOffsetY = { it },
+                        ) + fadeOut(tween(160)),
+                    ) {
+                        AppDrawerSheet(
+                            apps = uiState.visibleDrawerApps,
+                            pinnedPackages = uiState.pinnedPackageSet.toList(),
+                            searchQuery = uiState.searchQuery,
+                            onSearchQueryChange = viewModel::onSearchQueryChange,
+                            preferences = prefs,
+                            onAppClick = viewModel::launchApp,
+                            onAppLongPress = viewModel::openAppOptions,
+                            onOpenSettings = {
+                                viewModel.closeDrawer()
+                                viewModel.openSettings()
+                            },
+                            onDismiss = viewModel::closeDrawer,
+                            focusSearchTrigger = drawerSearchTrigger,
+                            isLoading = uiState.isLoading,
+                        )
+                    }
 
-            uiState.selectedAppForMenu?.let { selectedApp ->
-                AppOptionsBottomSheet(
-                    app = selectedApp,
-                    isPinned = selectedApp.packageName in uiState.pinnedPackageSet,
-                    isHidden = selectedApp.packageName in uiState.preferences.hiddenPackages,
-                    isMindfulMonitored = selectedApp.packageName in uiState.preferences.mindfulMonitoredPackages,
-                    onDismiss = { viewModel.dismissAppOptions() },
-                    onTogglePin = { viewModel.togglePinApp(selectedApp) },
-                    onToggleHide = {
-                        viewModel.toggleHiddenApp(selectedApp.packageName)
-                        viewModel.dismissAppOptions()
-                    },
-                    onToggleMindful = {
-                        viewModel.toggleMindfulMonitoredApp(selectedApp.packageName)
-                        viewModel.dismissAppOptions()
-                    },
-                    onBlockNow = {
-                        blockNowInitialPackage = selectedApp.packageName
-                        viewModel.dismissAppOptions()
-                        viewModel.openSubScreen(LauncherSubScreen.BLOCK_NOW)
-                    },
-                    onAppInfo = { viewModel.openAppInfo(selectedApp) },
-                    onUninstall = { viewModel.requestUninstall(selectedApp) },
-                )
-            }
+                    // Full-screen Sub-Screens with crisp fluid horizontal transitions
+                    AnimatedContent(
+                        targetState = effectiveSubScreen,
+                        transitionSpec = {
+                            if (targetState != null && initialState == null) {
+                                (slideInHorizontally(
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                    initialOffsetX = { it / 5 },
+                                ) + fadeIn(tween(200))) togetherWith (fadeOut(tween(150)))
+                            } else if (targetState == null && initialState != null) {
+                                (fadeIn(tween(160))) togetherWith (slideOutHorizontally(
+                                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                                    targetOffsetX = { it / 4 },
+                                ) + fadeOut(tween(160)))
+                            } else {
+                                fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                            }
+                        },
+                        label = "launcher_subscreen_transition",
+                    ) { screen ->
+                        when (screen) {
+                            LauncherSubScreen.ONBOARDING -> OnboardingScreen(
+                                permissionStatus = uiState.permissionStatus,
+                                onRequestUsageAccess = viewModel::openUsageAccessSettings,
+                                onRequestOverlay = viewModel::openOverlayPermissionSettings,
+                                onRequestAccessibility = viewModel::openAccessibilitySettings,
+                                onRequestNotificationListener = viewModel::openNotificationListenerSettings,
+                                onRequestBatteryOptimization = viewModel::openBatteryOptimizationSettings,
+                                onFinishSetup = {
+                                    if (!prefs.onboardingCompleted) {
+                                        viewModel.completeOnboarding()
+                                    } else {
+                                        viewModel.navigateBackFromSubScreen()
+                                    }
+                                },
+                            )
 
-            uiState.mindfulPromptApp?.let { mindfulApp ->
-                MindfulLaunchDelayOverlay(
-                    app = mindfulApp,
-                    delaySeconds = uiState.preferences.mindfulDelaySeconds,
-                    onComplete = { viewModel.proceedAfterMindfulDelay(mindfulApp) },
-                    onClose = { viewModel.cancelMindfulDelay() },
-                )
-            }
+                            LauncherSubScreen.SETTINGS -> SettingsScreen(
+                                preferences = prefs,
+                                installedApps = uiState.installedApps,
+                                permissionStatus = uiState.permissionStatus,
+                                isDefaultLauncher = uiState.isDefaultLauncher,
+                                onBack = viewModel::navigateBackFromSubScreen,
+                                onNavigateSubScreen = viewModel::openSubScreen,
+                                onShowDrawerAppIconsChange = viewModel::setShowDrawerAppIcons,
+                                onMonochromeModeChange = viewModel::setMonochromeMode,
+                                onPhoneShortcutChange = viewModel::setPhoneShortcutPackage,
+                                onCameraShortcutChange = viewModel::setCameraShortcutPackage,
+                                onAlarmShortcutChange = viewModel::setAlarmShortcutPackage,
+                                onClockFormatChange = viewModel::setClockFormat,
+                                onClockStyleChange = viewModel::setClockStyle,
+                                onDateFormatChange = viewModel::setDateFormat,
+                                onChargingAnimationChange = viewModel::setShowChargingAnimation,
+                                onChargingAnimationStyleChange = viewModel::setChargingAnimationStyle,
+                                onToggleHiddenApp = viewModel::toggleHiddenApp,
+                                onAutoFocusSearchChange = viewModel::setAutoFocusSearch,
+                                onThemeModeChange = viewModel::setThemeMode,
+                                onCustomThemeColorsChange = { bg, accent ->
+                                    viewModel.setCustomThemeColors(bg, accent)
+                                },
+                                onPickCustomWallpaper = {
+                                    wallpaperPickerLauncher.launch(arrayOf("image/*"))
+                                },
+                                onClearCustomWallpaper = {
+                                    coroutineScope.launch(Dispatchers.IO) {
+                                        clearSavedWallpapers(context.filesDir)
+                                    }
+                                    viewModel.setCustomWallpaperPath(null)
+                                    viewModel.showMessage("Wallpaper removed")
+                                },
+                                onGlassEffectChange = viewModel::setGlassEffectEnabled,
+                                onFontSizeScaleChange = viewModel::setFontSizeScale,
+                                onFontFamilyChange = viewModel::setFontFamily,
+                                onMatchingLockScreenChange = viewModel::setMatchingLockScreenBackground,
+                                onSwipeUpGestureChange = viewModel::setSwipeUpGesture,
+                                onSwipeDownGestureChange = viewModel::setSwipeDownGesture,
+                                onSwipeLeftGestureChange = viewModel::setSwipeLeftGesture,
+                                onSwipeRightGestureChange = viewModel::setSwipeRightGesture,
+                                onDoubleTapLockChange = viewModel::setDoubleTapToLock,
+                                onOpenHomeSettings = viewModel::openHomeSettings,
+                                onOpenDeviceSettings = viewModel::openDeviceSettings,
+                                onResetPreferences = viewModel::resetPreferences,
+                            )
 
-            uiState.blockedIntercept?.let { blockInfo ->
-                BlockedInterceptScreen(
-                    blockInfo = blockInfo,
-                    onClose = { viewModel.dismissBlockedIntercept() },
-                )
-            }
+                            LauncherSubScreen.MINDFUL_DELAY -> MindfulDelayScreen(
+                                preferences = prefs,
+                                installedApps = uiState.installedApps,
+                                isPrecisionModeActive = uiState.permissionStatus.accessibilityPrecision,
+                                hasOverlayPermission = uiState.permissionStatus.overlayPermission,
+                                onBack = viewModel::navigateBackFromSubScreen,
+                                onOpenPrecisionSettings = viewModel::openAccessibilitySettings,
+                                onOpenOverlaySettings = viewModel::openOverlayPermissionSettings,
+                                onInAppReminderChange = viewModel::setInAppReminderActive,
+                                onFloatingProgressBarChange = viewModel::setFloatingProgressBar,
+                                onFloatingProgressBarAllAppsChange = viewModel::setFloatingProgressBarAllApps,
+                                onMindfulDelayEnabledChange = viewModel::setMindfulLaunchDelayEnabled,
+                                onMindfulDelaySecondsChange = viewModel::setMindfulDelaySeconds,
+                                onReminderIntervalChange = viewModel::setReminderIntervalMinutes,
+                                onDailyHeavyUseWarningChange = viewModel::setDailyHeavyUseWarningMinutes,
+                                onTimeOverActionChange = viewModel::setTimeOverAction,
+                                onExitAndBlockMinutesChange = viewModel::setExitAndBlockMinutes,
+                                onToggleAppMonitored = viewModel::toggleMindfulMonitoredApp,
+                            )
 
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 20.dp),
-            ) { data ->
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.background,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                ) {
-                    Text(
-                        text = data.visuals.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                    )
+                            LauncherSubScreen.BLOCK_NOW -> BlockNowScreen(
+                                installedApps = uiState.installedApps,
+                                activeBlockedApps = prefs.blockedApps,
+                                usageSummary = uiState.usageSummary,
+                                initialSelectedPackage = blockNowPreselectedPackage,
+                                onBack = {
+                                    blockNowPreselectedPackage = null
+                                    viewModel.navigateBackFromSubScreen()
+                                },
+                                onGrantUsageAccess = viewModel::openUsageAccessSettings,
+                                onBlockApps = viewModel::blockAppsForDuration,
+                                onUnblockApp = viewModel::unblockApp,
+                            )
+
+                            LauncherSubScreen.BLOCKING_SCHEDULES -> BlockingSchedulesScreen(
+                                schedules = prefs.blockingSchedules,
+                                installedApps = uiState.installedApps,
+                                onBack = viewModel::navigateBackFromSubScreen,
+                                onToggleSchedule = viewModel::toggleScheduleEnabled,
+                                onSaveSchedule = viewModel::upsertSchedule,
+                                onDeleteSchedule = viewModel::deleteSchedule,
+                            )
+
+                            LauncherSubScreen.SHORT_VIDEOS -> ShortVideosBlockerScreen(
+                                preferences = prefs,
+                                isPrecisionModeActive = uiState.permissionStatus.accessibilityPrecision,
+                                onBack = viewModel::navigateBackFromSubScreen,
+                                onOpenPrecisionSettings = viewModel::openAccessibilitySettings,
+                                onMasterEnabledChange = viewModel::setShortVideosMasterEnabled,
+                                onInstagramReelsChange = viewModel::setBlockInstagramReels,
+                                onYoutubeShortsChange = viewModel::setBlockYoutubeShorts,
+                                onFacebookReelsChange = viewModel::setBlockFacebookReels,
+                                onSnapchatSpotlightChange = viewModel::setBlockSnapchatSpotlight,
+                            )
+
+                            LauncherSubScreen.SCREEN_TIME -> ScreenTimeScreen(
+                                usageSummary = uiState.usageSummary,
+                                onBack = viewModel::navigateBackFromSubScreen,
+                                onGrantUsageAccess = viewModel::openUsageAccessSettings,
+                                onOpenSchedules = { viewModel.openSubScreen(LauncherSubScreen.BLOCKING_SCHEDULES) },
+                                onOpenNotificationFilter = { viewModel.openSubScreen(LauncherSubScreen.NOTIFICATION_FILTER) },
+                            )
+
+                            LauncherSubScreen.NOTIFICATION_FILTER -> NotificationFilterScreen(
+                                preferences = prefs,
+                                installedApps = uiState.installedApps,
+                                filteredNotifications = uiState.filteredNotifications,
+                                hasListenerPermission = uiState.permissionStatus.notificationListener,
+                                onBack = viewModel::navigateBackFromSubScreen,
+                                onGrantListenerAccess = viewModel::openNotificationListenerSettings,
+                                onFilterEnabledChange = viewModel::setNotificationFilterEnabled,
+                                onOngoingSummaryChange = viewModel::setNotificationOngoingSummary,
+                                onToggleAppFiltered = viewModel::toggleFilteredNotificationApp,
+                                onClearNotifications = viewModel::clearFilteredNotifications,
+                                onOpenNotificationApp = viewModel::openFilteredNotificationApp,
+                            )
+
+                            LauncherSubScreen.HABIT_TRACKER -> HabitTrackerScreen(
+                                preferences = prefs,
+                                onBack = viewModel::navigateBackFromSubScreen,
+                                onBatteryRingChange = viewModel::setShowBatteryRing,
+                                onDayRemainingRingChange = viewModel::setShowDayRemainingRing,
+                                onGoalRingChange = viewModel::setShowGoalRing,
+                                onShowHomeDotsChange = viewModel::setShowHomeGoalDots,
+                                onToggleHabitToday = viewModel::toggleHabitDate,
+                                onSetPrimaryHabit = viewModel::setPrimaryHabit,
+                                onSaveHabit = viewModel::upsertHabit,
+                                onDeleteHabit = viewModel::deleteHabit,
+                            )
+
+                            LauncherSubScreen.WIDGETS_MANAGER -> HomeWidgetsScreen(
+                                preferences = prefs,
+                                usageSummary = uiState.usageSummary,
+                                widgetHostManager = widgetHostManager,
+                                batteryPercent = batteryPercent,
+                                onBack = viewModel::navigateBackFromSubScreen,
+                                onShowHomeWidgetsChange = viewModel::setShowHomeWidgets,
+                                onToggleBuiltInWidget = viewModel::toggleBuiltInWidget,
+                                onBuiltInWidgetSizeChange = viewModel::setBuiltInWidgetSize,
+                                onRequestAddAndroidWidget = startAddWidgetFlow,
+                                onRemoveHostedWidget = { widgetId ->
+                                    widgetHostManager.deleteAppWidgetId(widgetId)
+                                    viewModel.removeHostedWidget(widgetId)
+                                },
+                                onHostedWidgetSizeChange = viewModel::setHostedWidgetSize,
+                                onTogglePrimaryHabitToday = viewModel::completePrimaryHabitToday,
+                                onOpenHabits = { viewModel.openSubScreen(LauncherSubScreen.HABIT_TRACKER) },
+                                onOpenBlockNow = { viewModel.openSubScreen(LauncherSubScreen.BLOCK_NOW) },
+                            )
+
+                            null -> Unit
+                        }
+                    }
+
+                    // Active Mindful Launch Delay Overlay
+                    uiState.mindfulPromptApp?.let { targetApp ->
+                        MindfulLaunchDelayOverlay(
+                            app = targetApp,
+                            delaySeconds = prefs.mindfulDelaySeconds,
+                            onComplete = { viewModel.proceedAfterMindfulDelay(targetApp) },
+                            onClose = viewModel::cancelMindfulDelay,
+                        )
+                    }
+
+                    // Blocked App Full-Screen Intercept
+                    uiState.blockedIntercept?.let { blockResult ->
+                        BlockedInterceptScreen(
+                            blockInfo = blockResult,
+                            onClose = viewModel::dismissBlockedIntercept,
+                        )
+                    }
+
+                    // App Options Long-Press Sheet
+                    uiState.selectedAppForMenu?.let { app ->
+                        AppOptionsBottomSheet(
+                            app = app,
+                            isPinned = app.packageName in uiState.pinnedPackageSet,
+                            onDismiss = viewModel::dismissAppOptions,
+                            onOpenApp = {
+                                viewModel.dismissAppOptions()
+                                viewModel.launchApp(app)
+                            },
+                            onTogglePin = { viewModel.togglePinApp(app) },
+                            onBlockNow = {
+                                viewModel.dismissAppOptions()
+                                blockNowPreselectedPackage = app.packageName
+                                viewModel.openSubScreen(LauncherSubScreen.BLOCK_NOW)
+                            },
+                            onAppInfo = { viewModel.openAppInfo(app) },
+                            onUninstall = { viewModel.requestUninstall(app) },
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+private fun copyWallpaperToInternalStorage(
+    filesDir: File,
+    inputStream: java.io.InputStream?,
+): String? {
+    if (inputStream == null) return null
+    return runCatching {
+        clearSavedWallpapers(filesDir)
+        val destFile = File(filesDir, "wallpaper_${System.currentTimeMillis()}.jpg")
+        inputStream.use { input ->
+            FileOutputStream(destFile).use { output ->
+                input.copyTo(output, bufferSize = 16 * 1024)
+            }
+        }
+        destFile.absolutePath
+    }.getOrNull()
+}
+
+private fun clearSavedWallpapers(filesDir: File) {
+    runCatching {
+        filesDir.listFiles { file -> file.name.startsWith("wallpaper_") }?.forEach { it.delete() }
+    }
+}
+
+private fun decodeScaledWallpaperBitmap(path: String): ImageBitmap? {
+    val file = File(path)
+    if (!file.exists()) return null
+    return runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        var inSampleSize = 1
+        val maxTargetDim = 2560
+        while ((bounds.outWidth / inSampleSize) > maxTargetDim || (bounds.outHeight / inSampleSize) > maxTargetDim) {
+            inSampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
+        BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
+    }.getOrNull()
 }

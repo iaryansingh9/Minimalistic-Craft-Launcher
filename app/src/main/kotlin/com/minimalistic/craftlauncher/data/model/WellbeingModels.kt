@@ -9,10 +9,9 @@ enum class TimeOverAction {
 enum class GestureActionType(val label: String) {
     OPEN_DRAWER("App drawer"),
     OPEN_SEARCH("App search"),
-    OPEN_WIDGETS("Widgets & habits panel"),
+    OPEN_WIDGETS("Widgets & goals panel"),
     EXPAND_NOTIFICATIONS("Expand notifications"),
-    OPEN_AI_ASSISTANT("Open AI assistant / voice"),
-    COMPLETE_HABIT("Complete today's habit"),
+    COMPLETE_HABIT("Complete today's goal"),
     LAUNCH_APP("Launch specific app"),
     NONE("Disabled"),
 }
@@ -26,8 +25,8 @@ data class GestureAction(
         fun openSearch(): GestureAction = GestureAction(GestureActionType.OPEN_SEARCH)
         fun openWidgets(): GestureAction = GestureAction(GestureActionType.OPEN_WIDGETS)
         fun expandNotifications(): GestureAction = GestureAction(GestureActionType.EXPAND_NOTIFICATIONS)
-        fun openAiAssistant(): GestureAction = GestureAction(GestureActionType.OPEN_AI_ASSISTANT)
-        fun completeHabit(): GestureAction = GestureAction(GestureActionType.COMPLETE_HABIT)
+        fun completeGoal(): GestureAction = GestureAction(GestureActionType.COMPLETE_HABIT)
+        fun completeHabit(): GestureAction = completeGoal()
         fun launchApp(packageName: String): GestureAction =
             GestureAction(GestureActionType.LAUNCH_APP, packageName)
         fun none(): GestureAction = GestureAction(GestureActionType.NONE)
@@ -37,7 +36,15 @@ data class GestureAction(
 enum class HomeRingMode(val label: String, val subtitle: String) {
     BATTERY("Battery level", "Full at 100%, depletes with battery"),
     DAY_REMAINING("Day countdown", "Shows remaining hours & minutes today"),
-    HABIT_GOAL("Habit goal countdown", "Counts down days remaining in active habit"),
+    HABIT_GOAL("Goal countdown", "Counts down days remaining in active goal"),
+}
+
+enum class ChargingAnimationStyle(val label: String, val description: String) {
+    SNAKE_EATER("Snake & dots", "Slithering snake eating glowing dots along the ring"),
+    ORBIT_PULSE("Orbital arc", "Rotating sleek bright highlight arc"),
+    BREATHING_GLOW("Pulse wave", "Soft breathing glow along the battery ring"),
+    PARTICLE_STREAM("Spark stream", "Crisp flowing dots moving clockwise"),
+    NONE("Static", "No motion animation while charging"),
 }
 
 enum class ClockStyle(val label: String) {
@@ -49,10 +56,16 @@ enum class ClockStyle(val label: String) {
     PURE_TEXT("Pure Typography"),
 }
 
+enum class WidgetSize(val label: String, val heightDp: Int) {
+    COMPACT("Small", 84),
+    MEDIUM("Medium", 142),
+    LARGE("Large", 216),
+}
+
 enum class BuiltInWidgetType(val label: String, val description: String) {
-    HABIT_COUNTDOWN("Habit Tracker", "Goal progress, remaining days & 1-tap check-in"),
+    HABIT_COUNTDOWN("Goal Tracker", "Dot matrix progress, remaining days & 1-tap check-in"),
     BATTERY_AND_DAY("Battery & Day Left", "Live battery status & remaining time in today"),
-    SCREEN_TIME_PULSE("Screen Time Today", "Quick daily usage summary & Block Now shortcut"),
+    SCREEN_TIME_PULSE("Screen Usage Today", "Full-day phone usage, top apps & quick block shortcut"),
 }
 
 data class HabitEntry(
@@ -61,6 +74,7 @@ data class HabitEntry(
     val targetDays: Int,
     val completedDates: Set<String> = emptySet(), // ISO YYYY-MM-DD
     val isPrimary: Boolean = false,
+    val startDateIso: String = "", // Optional ISO YYYY-MM-DD start anchor
 ) {
     val completedCount: Int
         get() = completedDates.size
@@ -85,6 +99,7 @@ data class HostedWidgetRecord(
     val providerPackage: String,
     val providerClass: String,
     val label: String,
+    val size: WidgetSize = WidgetSize.MEDIUM,
 )
 
 data class BlockedAppEntry(

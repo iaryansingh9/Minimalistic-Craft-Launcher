@@ -73,6 +73,7 @@ fun MindfulDelayScreen(
     onReminderIntervalChange: (Int) -> Unit,
     onTimeOverActionChange: (TimeOverAction) -> Unit,
     onExitAndBlockMinutesChange: (Int) -> Unit,
+    onDailyHeavyUseWarningChange: (Int) -> Unit,
     onToggleAppMonitored: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -201,7 +202,7 @@ fun MindfulDelayScreen(
 
                     MinimalSwitchRow(
                         title = "Floating progress bar",
-                        subtitle = "Top pill bar with elapsed timer & progress inside apps",
+                        subtitle = "Thin white/black depleting line + corner reverse countdown",
                         checked = preferences.floatingProgressBar,
                         onCheckedChange = onFloatingProgressBarChange,
                     )
@@ -210,7 +211,7 @@ fun MindfulDelayScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         MinimalSwitchRow(
                             title = "Show floating bar in all apps",
-                            subtitle = "Show top progress HUD across every downloaded app (off = selected apps only)",
+                            subtitle = "Show thin countdown line across downloaded apps (resumes across Recents)",
                             checked = preferences.floatingProgressBarAllApps,
                             onCheckedChange = onFloatingProgressBarAllAppsChange,
                         )
@@ -249,7 +250,7 @@ fun MindfulDelayScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Reminder interval",
+                        text = "Session limit (persists across Recents until limit finishes)",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -258,11 +259,31 @@ fun MindfulDelayScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        listOf(5, 10, 15, 30, 60).forEach { min ->
+                        listOf(1, 2, 5, 10, 15, 30, 60).forEach { min ->
                             SelectableChip(
                                 label = "${min}m",
                                 selected = preferences.reminderIntervalMinutes == min,
                                 onClick = { onReminderIntervalChange(min) },
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "Daily heavy-use warning",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(0 to "Off", 45 to "45m", 60 to "60m", 90 to "90m", 120 to "120m").forEach { (mins, lbl) ->
+                            SelectableChip(
+                                label = lbl,
+                                selected = preferences.dailyHeavyUseWarningMinutes == mins,
+                                onClick = { onDailyHeavyUseWarningChange(mins) },
                             )
                         }
                     }
@@ -287,7 +308,7 @@ fun MindfulDelayScreen(
 
                     TimeOverRadioRow(
                         title = "Exit and block for ${preferences.exitAndBlockMinutes} min",
-                        subtitle = "Return home and temporarily lock the app",
+                        subtitle = "Return home and lock app cleanly when session limit finishes",
                         selected = preferences.timeOverAction == TimeOverAction.EXIT_AND_BLOCK,
                         onClick = { onTimeOverActionChange(TimeOverAction.EXIT_AND_BLOCK) },
                     )
@@ -298,7 +319,7 @@ fun MindfulDelayScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(start = 40.dp, bottom = 8.dp),
                         ) {
-                            listOf(5, 15, 30, 60).forEach { mins ->
+                            listOf(5, 10, 15, 20, 30, 60).forEach { mins ->
                                 SelectableChip(
                                     label = "${mins}m",
                                     selected = preferences.exitAndBlockMinutes == mins,

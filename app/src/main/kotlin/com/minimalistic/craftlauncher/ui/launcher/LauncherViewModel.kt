@@ -7,6 +7,7 @@ import com.minimalistic.craftlauncher.data.model.AppInfo
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
 import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
+import com.minimalistic.craftlauncher.data.model.ChargingAnimationStyle
 import com.minimalistic.craftlauncher.data.model.ClockFormat
 import com.minimalistic.craftlauncher.data.model.ClockStyle
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
@@ -23,6 +24,7 @@ import com.minimalistic.craftlauncher.data.model.PermissionStatus
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
 import com.minimalistic.craftlauncher.data.model.UsageAnalyticsSummary
+import com.minimalistic.craftlauncher.data.model.WidgetSize
 import com.minimalistic.craftlauncher.data.repository.AppsRepository
 import com.minimalistic.craftlauncher.data.repository.PreferencesRepository
 import com.minimalistic.craftlauncher.data.repository.UsageStatsRepository
@@ -374,11 +376,6 @@ class LauncherViewModel(
                     WellbeingRuntimeState.requestOpenNotifications()
                 }
             }
-            GestureActionType.OPEN_AI_ASSISTANT -> {
-                if (!appsRepository.openAiAssistant()) {
-                    _events.tryEmit(LauncherEvent.ShowMessage("No AI assistant app found on device"))
-                }
-            }
             GestureActionType.COMPLETE_HABIT -> completePrimaryHabitToday()
             GestureActionType.LAUNCH_APP -> {
                 val pkg = action.packageName.orEmpty()
@@ -412,9 +409,9 @@ class LauncherViewModel(
                 primary.remainingDays() + 1
             }
             val msg = if (willBeDone) {
-                "${primary.title}: Today marked done (${newRemaining}d left)"
+                "${primary.title}: Today's goal marked done (${newRemaining}d left)"
             } else {
-                "${primary.title}: Unchecked today (${newRemaining}d left)"
+                "${primary.title}: Today unchecked (${newRemaining}d left)"
             }
             _events.tryEmit(LauncherEvent.ShowMessage(msg))
         }
@@ -498,12 +495,29 @@ class LauncherViewModel(
     // Display, Home & Gesture Preferences
     fun setGridColumns(columns: Int) = viewModelScope.launch { preferencesRepository.setGridColumns(columns) }
     fun setThemeMode(themeMode: ThemeMode) = viewModelScope.launch { preferencesRepository.setThemeMode(themeMode) }
+    fun setCustomThemeColors(bgColorArgb: Long, accentColorArgb: Long) = viewModelScope.launch {
+        preferencesRepository.setCustomThemeColors(bgColorArgb, accentColorArgb)
+    }
+    fun setCustomWallpaperPath(path: String?) = viewModelScope.launch {
+        preferencesRepository.setCustomWallpaperPath(path)
+    }
+    fun setGlassEffectEnabled(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.setGlassEffectEnabled(enabled)
+    }
     fun setMonochromeMode(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setMonochromeMode(enabled) }
+    fun setShowDrawerAppIcons(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowDrawerAppIcons(show) }
     fun setFontSizeScale(scale: FontSizeScale) = viewModelScope.launch { preferencesRepository.setFontSizeScale(scale) }
     fun setFontFamily(fontFamily: FontFamilyOption) = viewModelScope.launch { preferencesRepository.setFontFamily(fontFamily) }
     fun setClockFormat(clockFormat: ClockFormat) = viewModelScope.launch { preferencesRepository.setClockFormat(clockFormat) }
     fun setClockStyle(clockStyle: ClockStyle) = viewModelScope.launch { preferencesRepository.setClockStyle(clockStyle) }
     fun setHomeRingMode(mode: HomeRingMode) = viewModelScope.launch { preferencesRepository.setHomeRingMode(mode) }
+    fun setShowBatteryRing(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowBatteryRing(show) }
+    fun setShowDayRemainingRing(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowDayRemainingRing(show) }
+    fun setShowGoalRing(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowGoalRing(show) }
+    fun setShowHomeGoalDots(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowHomeGoalDots(show) }
+    fun setChargingAnimationStyle(style: ChargingAnimationStyle) = viewModelScope.launch {
+        preferencesRepository.setChargingAnimationStyle(style)
+    }
     fun setDateFormat(dateFormat: DateFormatStyle) = viewModelScope.launch { preferencesRepository.setDateFormat(dateFormat) }
     fun setShowDockLabels(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowDockLabels(show) }
     fun setAutoFocusSearch(autoFocus: Boolean) = viewModelScope.launch { preferencesRepository.setAutoFocusSearch(autoFocus) }
@@ -527,6 +541,9 @@ class LauncherViewModel(
     fun setMindfulLaunchDelayEnabled(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setMindfulLaunchDelayEnabled(enabled) }
     fun setMindfulDelaySeconds(seconds: Int) = viewModelScope.launch { preferencesRepository.setMindfulDelaySeconds(seconds) }
     fun setReminderIntervalMinutes(minutes: Int) = viewModelScope.launch { preferencesRepository.setReminderIntervalMinutes(minutes) }
+    fun setDailyHeavyUseWarningMinutes(minutes: Int) = viewModelScope.launch {
+        preferencesRepository.setDailyHeavyUseWarningMinutes(minutes)
+    }
     fun setTimeOverAction(action: TimeOverAction) = viewModelScope.launch { preferencesRepository.setTimeOverAction(action) }
     fun setExitAndBlockMinutes(minutes: Int) = viewModelScope.launch { preferencesRepository.setExitAndBlockMinutes(minutes) }
     fun toggleMindfulMonitoredApp(packageName: String) = viewModelScope.launch {
@@ -603,7 +620,13 @@ class LauncherViewModel(
     // Home Widgets
     fun setShowHomeWidgets(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowHomeWidgets(show) }
     fun toggleBuiltInWidget(type: BuiltInWidgetType) = viewModelScope.launch { preferencesRepository.toggleBuiltInWidget(type) }
+    fun setBuiltInWidgetSize(type: BuiltInWidgetType, size: WidgetSize) = viewModelScope.launch {
+        preferencesRepository.setBuiltInWidgetSize(type, size)
+    }
     fun addHostedWidget(widget: HostedWidgetRecord) = viewModelScope.launch { preferencesRepository.addHostedWidget(widget) }
+    fun setHostedWidgetSize(appWidgetId: Int, size: WidgetSize) = viewModelScope.launch {
+        preferencesRepository.setHostedWidgetSize(appWidgetId, size)
+    }
     fun removeHostedWidget(appWidgetId: Int) = viewModelScope.launch { preferencesRepository.removeHostedWidget(appWidgetId) }
 
     fun showMessage(message: String) {

@@ -1,10 +1,13 @@
 package com.minimalistic.craftlauncher.data.model
 
-enum class ThemeMode {
-    OLED_BLACK,
-    SYSTEM,
-    LIGHT,
-    DARK,
+enum class ThemeMode(val label: String) {
+    OLED_BLACK("Pure OLED Black"),
+    GRAY_SLATE("Minimal Gray"),
+    GREEN_TINT("Soft Forest Green"),
+    DARK("Obsidian Slate"),
+    LIGHT("Warm Paper"),
+    SYSTEM("System Default"),
+    CUSTOM("Custom Color"),
 }
 
 enum class ClockFormat {
@@ -43,12 +46,22 @@ data class LauncherPreferences(
     val hiddenPackages: Set<String> = emptySet(),
     val gridColumns: Int = DEFAULT_GRID_COLUMNS,
     val themeMode: ThemeMode = ThemeMode.OLED_BLACK,
+    val customBgColorArgb: Long = 0xFF0A0D10L,
+    val customAccentColorArgb: Long = 0xFFFFFFFFL,
+    val customWallpaperPath: String? = null,
+    val glassEffectEnabled: Boolean = true,
     val monochromeMode: Boolean = false,
+    val showDrawerAppIcons: Boolean = false,
     val fontSizeScale: FontSizeScale = FontSizeScale.MEDIUM,
     val fontFamily: FontFamilyOption = FontFamilyOption.SANS_SERIF,
     val clockFormat: ClockFormat = ClockFormat.SYSTEM,
     val clockStyle: ClockStyle = ClockStyle.MINIMAL_RING,
     val homeRingMode: HomeRingMode = HomeRingMode.BATTERY,
+    val showBatteryRing: Boolean = true,
+    val showDayRemainingRing: Boolean = false,
+    val showGoalRing: Boolean = false,
+    val showHomeGoalDots: Boolean = false,
+    val chargingAnimationStyle: ChargingAnimationStyle = ChargingAnimationStyle.SNAKE_EATER,
     val dateFormat: DateFormatStyle = DateFormatStyle.FULL_ORDINAL,
     val showDockLabels: Boolean = true,
     val autoFocusSearch: Boolean = false,
@@ -70,8 +83,9 @@ data class LauncherPreferences(
     val floatingProgressBarAllApps: Boolean = true,
     val mindfulLaunchDelayEnabled: Boolean = true,
     val mindfulDelaySeconds: Int = 7,
-    val reminderIntervalMinutes: Int = 15,
-    val timeOverAction: TimeOverAction = TimeOverAction.MINDFUL_EXTENSION_DELAY,
+    val reminderIntervalMinutes: Int = 5,
+    val dailyHeavyUseWarningMinutes: Int = 90,
+    val timeOverAction: TimeOverAction = TimeOverAction.EXIT_AND_BLOCK,
     val exitAndBlockMinutes: Int = 15,
     val mindfulMonitoredPackages: Set<String> = DEFAULT_MINDFUL_PACKAGES,
     // Block Now & Blocking Schedules
@@ -87,10 +101,11 @@ data class LauncherPreferences(
     val notificationFilterEnabled: Boolean = false,
     val notificationOngoingSummary: Boolean = true,
     val filteredNotificationPackages: Set<String> = emptySet(),
-    // Habit Tracker & Home Widgets
+    // Goal Tracker & Home Widgets
     val habits: List<HabitEntry> = defaultHabits(),
     val showHomeWidgets: Boolean = true,
     val enabledBuiltInWidgets: Set<BuiltInWidgetType> = emptySet(),
+    val builtInWidgetSizes: Map<BuiltInWidgetType, WidgetSize> = emptyMap(),
     val hostedWidgets: List<HostedWidgetRecord> = emptyList(),
 ) {
     companion object {
@@ -134,7 +149,7 @@ data class LauncherPreferences(
         fun defaultHabits(): List<HabitEntry> = listOf(
             HabitEntry(
                 id = "digital_detox_30",
-                title = "30-Day Digital Detox",
+                title = "30-Day Focus Goal",
                 targetDays = 30,
                 completedDates = emptySet(),
                 isPrimary = true,

@@ -10,7 +10,6 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -23,9 +22,12 @@ import com.minimalistic.craftlauncher.data.model.TimeOverAction
 import com.minimalistic.craftlauncher.util.LauncherUtils
 
 /**
- * Pure local WindowManager overlay presenter for Mindful Launch Delay,
- * Blocked App Intercept, Floating In-App Progress Bar HUD, Time-Over Reminders,
- * and Short Videos blocked pill toasts when SYSTEM_ALERT_WINDOW is granted.
+ * Pure local WindowManager overlay presenter for:
+ * - Thin frameless Floating In-App Progress Line (white track with advancing black progress + reverse corner timer)
+ * - Mindful Launch Delay dialog
+ * - Blocked App "Ouch!" intercept
+ * - Time-Over & Daily Heavy-Usage warnings
+ * - Short Videos blocked pill toasts
  */
 class MindfulOverlayManager(
     private val context: Context,
@@ -35,8 +37,7 @@ class MindfulOverlayManager(
 
     private var modalView: View? = null
     private var progressOverlayView: View? = null
-    private var progressLabelView: TextView? = null
-    private var progressTimeView: TextView? = null
+    private var progressCountdownView: TextView? = null
     private var progressClipDrawable: ClipDrawable? = null
     private var toastBannerView: View? = null
     private var countdownRunnable: Runnable? = null
@@ -190,6 +191,81 @@ class MindfulOverlayManager(
         }
     }
 
+    fun showHeavyUsageWarning(
+        appLabel: String,
+        dailyMinutes: Int,
+        onCloseApp: () -> Unit,
+        onDismiss: () -> Unit,
+    ) {
+        if (!canShowOverlay()) return
+        mainHandler.post {
+            dismissModalImmediate()
+
+            val root = FrameLayout(context).apply {
+                setBackgroundColor(Color.argb(230, 0, 0, 0))
+            }
+
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(26), dp(26), dp(26), dp(22))
+                background = GradientDrawable().apply {
+                    setColor(Color.BLACK)
+                    cornerRadius = dp(24).toFloat()
+                    setStroke(dp(1), Color.WHITE)
+                }
+            }
+
+            val title = TextView(context).apply {
+                text = "Too much time today"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            }
+
+            val body = TextView(context).apply {
+                text = "You have used $appLabel heavily today (${dailyMinutes}m). You've spent way too much time here — close it now!"
+                setTextColor(Color.parseColor("#CFCFCF"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(10), 0, dp(22))
+            }
+
+            val closeBtn = createOutlinedPillButton("CLOSE $appLabel".uppercase()) {
+                dismissModalImmediate()
+                onCloseApp()
+            }
+
+            val continueTv = TextView(context).apply {
+                text = "Dismiss warning"
+                setTextColor(Color.parseColor("#888888"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                gravity = Gravity.CENTER
+                setPadding(dp(16), dp(14), dp(16), dp(4))
+                setOnClickListener {
+                    dismissModalImmediate()
+                    onDismiss()
+                }
+            }
+
+            card.addView(title)
+            card.addView(body)
+            card.addView(closeBtn)
+            card.addView(continueTv)
+
+            root.addView(
+                card,
+                FrameLayout.LayoutParams(
+                    dp(310),
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER,
+                ),
+            )
+            addModalView(root)
+        }
+    }
+
     fun showTimeOverReminder(
         appLabel: String,
         action: TimeOverAction,
@@ -287,108 +363,70 @@ class MindfulOverlayManager(
     }
 
     /**
-     * Renders a sleek pure-black pill HUD cleanly below the system status bar so progress is
-     * unmistakably visible inside any foreground app from second 0 to 100%, unaffected by theme
-     * ProgressBar quirks or display cutouts.
+     * Frameless ultra-thin progress line positioned cleanly below the status bar:
+     * a crisp white horizontal line gradually consumed from left-to-right by a solid black bar,
+     * paired with a compact reverse countdown at the right corner.
      */
     fun updateFloatingProgressBar(
-        appLabel: String,
         elapsedMs: Long,
         limitMs: Long,
     ) {
         if (!canShowOverlay()) return
         val safeLimit = limitMs.coerceAtLeast(1_000L)
-        val pct = ((elapsedMs.toDouble() / safeLimit.toDouble()) * 100.0).toInt().coerceIn(0, 100)
-        val elapsedStr = LauncherUtils.formatElapsedMmSs(elapsedMs)
-        val limitMinutes = (safeLimit / 60_000L).coerceAtLeast(1L)
-        val timeSummary = "$elapsedStr / ${limitMinutes}m · ${pct}%"
-        // Keep a crisp visible notch even in early seconds (min level 250 / 10000 = 2.5%)
-        val clipLevel = (pct * 100).coerceIn(250, 10_000)
+        val clampedElapsed = elapsedMs.coerceIn(0L, safeLimit)
+        val remainingMs = (safeLimit - clampedElapsed).coerceAtLeast(0L)
+        val reverseTimer = LauncherUtils.formatElapsedMmSs(remainingMs)
+        // As time passes, clipLevel grows from 0 -> 10000, advancing the black consuming line left-to-right over white
+        val clipLevel = ((clampedElapsed.toDouble() / safeLimit.toDouble()) * 10_000.0)
+            .toInt()
+            .coerceIn(0, 10_000)
 
         mainHandler.post {
             if (progressOverlayView == null) {
-                val wrapper = FrameLayout(context).apply {
-                    setPadding(dp(14), 0, dp(14), 0)
-                }
-
-                val capsule = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(12), dp(6), dp(12), dp(7))
-                    background = GradientDrawable().apply {
-                        setColor(Color.argb(238, 0, 0, 0))
-                        cornerRadius = dp(14).toFloat()
-                        setStroke(dp(1), Color.argb(135, 255, 255, 255))
-                    }
-                }
-
-                val headerRow = LinearLayout(context).apply {
+                val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(10), dp(2), dp(10), dp(2))
                 }
 
-                val nameTv = TextView(context).apply {
-                    text = appLabel
+                val whiteLine = GradientDrawable().apply {
+                    setColor(Color.WHITE)
+                    cornerRadius = dp(999).toFloat()
+                    setStroke(1, Color.argb(140, 0, 0, 0))
+                }
+                val blackAdvancing = GradientDrawable().apply {
+                    setColor(Color.BLACK)
+                    cornerRadius = dp(999).toFloat()
+                }
+                val clipDrawable = ClipDrawable(blackAdvancing, Gravity.START, ClipDrawable.HORIZONTAL).apply {
+                    level = clipLevel
+                }
+
+                val lineView = View(context).apply {
+                    background = LayerDrawable(arrayOf(whiteLine, clipDrawable))
+                }
+
+                val countdownTv = TextView(context).apply {
+                    text = reverseTimer
                     setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                }
-
-                val timeTv = TextView(context).apply {
-                    text = timeSummary
-                    setTextColor(Color.parseColor("#CFCFCF"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                     typeface = Typeface.MONOSPACE
-                    gravity = Gravity.END
+                    setShadowLayer(4f, 0f, 1f, Color.BLACK)
                     maxLines = 1
                 }
 
-                headerRow.addView(
-                    nameTv,
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+                row.addView(
+                    lineView,
+                    LinearLayout.LayoutParams(0, dp(3), 1f),
                 )
-                headerRow.addView(
-                    timeTv,
+                row.addView(
+                    countdownTv,
                     LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                     ).apply { marginStart = dp(8) },
                 )
 
-                val trackBg = GradientDrawable().apply {
-                    setColor(Color.argb(65, 255, 255, 255))
-                    cornerRadius = dp(999).toFloat()
-                }
-                val fillDrawable = GradientDrawable().apply {
-                    setColor(Color.WHITE)
-                    cornerRadius = dp(999).toFloat()
-                }
-                val clipDrawable = ClipDrawable(fillDrawable, Gravity.START, ClipDrawable.HORIZONTAL).apply {
-                    level = clipLevel
-                }
-                val barView = View(context).apply {
-                    background = LayerDrawable(arrayOf(trackBg, clipDrawable))
-                }
-
-                capsule.addView(headerRow)
-                capsule.addView(
-                    barView,
-                    LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        dp(4),
-                    ).apply { topMargin = dp(5) },
-                )
-
-                wrapper.addView(
-                    capsule,
-                    FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
-                    ),
-                )
-
-                // Omit FLAG_LAYOUT_IN_SCREEN so Android positions Gravity.TOP cleanly below the status bar / cutout
                 val params = WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.WRAP_CONTENT,
@@ -399,19 +437,17 @@ class MindfulOverlayManager(
                     PixelFormat.TRANSLUCENT,
                 ).apply {
                     gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                    y = dp(4)
+                    y = dp(3)
                 }
 
                 runCatching {
-                    windowManager.addView(wrapper, params)
-                    progressOverlayView = wrapper
-                    progressLabelView = nameTv
-                    progressTimeView = timeTv
+                    windowManager.addView(row, params)
+                    progressOverlayView = row
+                    progressCountdownView = countdownTv
                     progressClipDrawable = clipDrawable
                 }
             } else {
-                progressLabelView?.text = appLabel
-                progressTimeView?.text = timeSummary
+                progressCountdownView?.text = reverseTimer
                 progressClipDrawable?.level = clipLevel
             }
         }
@@ -423,8 +459,7 @@ class MindfulOverlayManager(
                 runCatching { windowManager.removeView(view) }
             }
             progressOverlayView = null
-            progressLabelView = null
-            progressTimeView = null
+            progressCountdownView = null
             progressClipDrawable = null
         }
     }

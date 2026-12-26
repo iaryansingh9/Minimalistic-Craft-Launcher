@@ -262,27 +262,6 @@ class PackageManagerAppsRepository(
         return startActivitySafely(cameraIntent)
     }
 
-    override fun openAiAssistant(): Boolean {
-        val voiceIntent = Intent(Intent.ACTION_VOICE_COMMAND).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (startActivitySafely(voiceIntent)) return true
-
-        val assistIntent = Intent(Intent.ACTION_ASSIST).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (startActivitySafely(assistIntent)) return true
-
-        val assistantPackages = listOf(
-            "com.google.android.apps.bard",
-            "com.google.android.apps.googleassistant",
-            "com.openai.chatgpt",
-            "com.anthropic.claude",
-            "com.google.android.googlequicksearchbox",
-        )
-        return assistantPackages.any { launchPackage(it) }
-    }
-
     @SuppressLint("WrongConstant", "PrivateApi")
     override fun expandNotificationsPanel(): Boolean {
         return runCatching {

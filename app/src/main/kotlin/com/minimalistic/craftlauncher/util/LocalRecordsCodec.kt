@@ -7,6 +7,7 @@ import com.minimalistic.craftlauncher.data.model.GestureAction
 import com.minimalistic.craftlauncher.data.model.GestureActionType
 import com.minimalistic.craftlauncher.data.model.HabitEntry
 import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
+import com.minimalistic.craftlauncher.data.model.WidgetSize
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -50,6 +51,25 @@ object LocalRecordsCodec {
             .toSet()
     }
 
+    fun encodeBuiltInWidgetSizes(sizes: Map<BuiltInWidgetType, WidgetSize>): String =
+        sizes.entries.sortedBy { it.key.name }.joinToString(LIST_SEP) { (k, v) -> "${k.name}:${v.name}" }
+
+    fun decodeBuiltInWidgetSizes(raw: String?): Map<BuiltInWidgetType, WidgetSize> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val result = LinkedHashMap<BuiltInWidgetType, WidgetSize>()
+        raw.split(LIST_SEP).forEach { pair ->
+            val parts = pair.split(":")
+            if (parts.size == 2) {
+                val type = runCatching { BuiltInWidgetType.valueOf(parts[0].trim()) }.getOrNull()
+                val size = runCatching { WidgetSize.valueOf(parts[1].trim()) }.getOrNull()
+                if (type != null && size != null) {
+                    result[type] = size
+                }
+            }
+        }
+        return result
+    }
+
     fun encodeGestureAction(action: GestureAction): String {
         val pkg = action.packageName.orEmpty()
         return "${action.type.name}$FIELD_SEP${enc(pkg)}"
@@ -58,7 +78,9 @@ object LocalRecordsCodec {
     fun decodeGestureAction(raw: String?, defaultAction: GestureAction): GestureAction {
         if (raw.isNullOrBlank()) return defaultAction
         val parts = raw.split(FIELD_SEP)
-        val type = runCatching { GestureActionType.valueOf(parts[0].trim()) }.getOrNull()
+        val rawType = parts[0].trim()
+        if (rawType == "OPEN_AI_ASSISTANT") return GestureAction.none()
+        val type = runCatching { GestureActionType.valueOf(rawType) }.getOrNull()
             ?: return defaultAction
         val pkg = if (parts.size >= 2) dec(parts[1]).takeIf { it.isNotBlank() } else null
         return GestureAction(type = type, packageName = pkg)
@@ -152,6 +174,7 @@ object LocalRecordsCodec {
                 h.targetDays.coerceAtLeast(1).toString(),
                 dates,
                 h.isPrimary.toString(),
+                enc(h.startDateIso),
             ).joinToString(FIELD_SEP)
         }
 
@@ -171,6 +194,7 @@ object LocalRecordsCodec {
                     .filter { it.isNotEmpty() }
                     .toSet()
                 val isPrimary = parts[4].toBooleanStrictOrNull() ?: false
+                val startDateIso = if (parts.size >= 6) dec(parts[5]) else ""
                 if (id.isBlank() || title.isBlank()) return@mapNotNull null
                 HabitEntry(
                     id = id,
@@ -178,6 +202,7 @@ object LocalRecordsCodec {
                     targetDays = targetDays,
                     completedDates = dates,
                     isPrimary = isPrimary,
+                    startDateIso = startDateIso,
                 )
             }
     }
@@ -189,6 +214,7 @@ object LocalRecordsCodec {
                 enc(w.providerPackage),
                 enc(w.providerClass),
                 enc(w.label),
+                w.size.name,
             ).joinToString(FIELD_SEP)
         }
 
@@ -202,12 +228,18 @@ object LocalRecordsCodec {
                 val pkg = dec(parts[1])
                 val cls = dec(parts[2])
                 val label = dec(parts[3])
+                val size = if (parts.size >= 5) {
+                    runCatching { WidgetSize.valueOf(parts[4].trim()) }.getOrDefault(WidgetSize.MEDIUM)
+                } else {
+                    WidgetSize.MEDIUM
+                }
                 if (pkg.isBlank() || cls.isBlank()) return@mapNotNull null
                 HostedWidgetRecord(
                     appWidgetId = id,
                     providerPackage = pkg,
                     providerClass = cls,
                     label = label.ifBlank { pkg },
+                    size = size,
                 )
             }
     }

@@ -48,7 +48,7 @@ fun ShortVideosBlockerScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(com.minimalistic.craftlauncher.ui.theme.launcherBackdropColor(forOverlayDrawerOrScreen = true))
             .navigationBarsPadding(),
     ) {
         MinimalTopBar(

@@ -2,16 +2,48 @@ package com.minimalistic.craftlauncher.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
 import com.minimalistic.craftlauncher.data.model.ThemeMode
+
+@Immutable
+data class LauncherGlassState(
+    val hasWallpaper: Boolean = false,
+    val glassEnabled: Boolean = false,
+) {
+    val isFrostedGlass: Boolean get() = hasWallpaper && glassEnabled
+}
+
+val LocalLauncherGlass = staticCompositionLocalOf { LauncherGlassState() }
+
+@Composable
+fun launcherBackdropColor(forOverlayDrawerOrScreen: Boolean = false): Color {
+    val glass = LocalLauncherGlass.current
+    val base = MaterialTheme.colorScheme.background
+    return when {
+        glass.isFrostedGlass -> {
+            if (forOverlayDrawerOrScreen) base.copy(alpha = 0.36f) else base.copy(alpha = 0.14f)
+        }
+        glass.hasWallpaper -> {
+            if (forOverlayDrawerOrScreen) base.copy(alpha = 0.56f) else base.copy(alpha = 0.24f)
+        }
+        else -> base
+    }
+}
 
 private val OledBlackColorScheme = darkColorScheme(
     primary = OledWhite,
@@ -39,6 +71,62 @@ private val OledBlackColorScheme = darkColorScheme(
     surfaceContainer = OledSurface,
     surfaceContainerHigh = OledSurfaceHigh,
     surfaceContainerHighest = OledSurfaceHigh,
+)
+
+private val GraySlateColorScheme = darkColorScheme(
+    primary = GrayOnBackground,
+    onPrimary = GrayBackground,
+    primaryContainer = GraySurfaceHigh,
+    onPrimaryContainer = GrayOnBackground,
+    secondary = GrayMuted,
+    onSecondary = GrayBackground,
+    secondaryContainer = GraySurface,
+    onSecondaryContainer = GrayOnBackground,
+    error = OledError,
+    onError = OledBlack,
+    errorContainer = OledErrorContainer,
+    onErrorContainer = OledError,
+    background = GrayBackground,
+    onBackground = GrayOnBackground,
+    surface = GrayBackground,
+    onSurface = GrayOnBackground,
+    surfaceVariant = GraySurface,
+    onSurfaceVariant = GrayMuted,
+    outline = GrayOnBackground,
+    outlineVariant = GrayHairline,
+    surfaceContainerLowest = GrayBackground,
+    surfaceContainerLow = GraySurfaceLow,
+    surfaceContainer = GraySurface,
+    surfaceContainerHigh = GraySurfaceHigh,
+    surfaceContainerHighest = GraySurfaceHigh,
+)
+
+private val GreenTintColorScheme = darkColorScheme(
+    primary = GreenPrimaryAccent,
+    onPrimary = GreenBackground,
+    primaryContainer = GreenSurfaceHigh,
+    onPrimaryContainer = GreenOnBackground,
+    secondary = GreenMuted,
+    onSecondary = GreenBackground,
+    secondaryContainer = GreenSurface,
+    onSecondaryContainer = GreenOnBackground,
+    error = OledError,
+    onError = OledBlack,
+    errorContainer = OledErrorContainer,
+    onErrorContainer = OledError,
+    background = GreenBackground,
+    onBackground = GreenOnBackground,
+    surface = GreenBackground,
+    onSurface = GreenOnBackground,
+    surfaceVariant = GreenSurface,
+    onSurfaceVariant = GreenMuted,
+    outline = GreenPrimaryAccent,
+    outlineVariant = GreenHairline,
+    surfaceContainerLowest = GreenBackground,
+    surfaceContainerLow = GreenSurfaceLow,
+    surfaceContainer = GreenSurface,
+    surfaceContainerHigh = GreenSurfaceHigh,
+    surfaceContainerHighest = GreenSurfaceHigh,
 )
 
 private val DarkSlateColorScheme = darkColorScheme(
@@ -97,9 +185,86 @@ private val LightPaperColorScheme = lightColorScheme(
     surfaceContainerHighest = LightSurfaceHigh,
 )
 
+private fun buildCustomColorScheme(bgArgb: Long, accentArgb: Long): Pair<ColorScheme, Boolean> {
+    val bg = Color(bgArgb.toInt())
+    val accent = Color(accentArgb.toInt())
+    val bgLight = bg.luminance() > 0.55f
+    val onBg = if (bgLight) Color(0xFF111111) else Color(0xFFF6F6F6)
+    val onAccent = if (accent.luminance() > 0.55f) Color(0xFF0A0A0A) else Color(0xFFFFFFFF)
+    val mixTarget = if (bgLight) Color.Black else Color.White
+    val surfLow = lerp(bg, mixTarget, 0.06f)
+    val surf = lerp(bg, mixTarget, 0.11f)
+    val surfHigh = lerp(bg, mixTarget, 0.17f)
+    val muted = lerp(onBg, bg, 0.36f)
+    val hairline = lerp(bg, mixTarget, 0.22f)
+
+    val scheme = if (bgLight) {
+        lightColorScheme(
+            primary = accent,
+            onPrimary = onAccent,
+            primaryContainer = surfHigh,
+            onPrimaryContainer = onBg,
+            secondary = muted,
+            onSecondary = bg,
+            secondaryContainer = surf,
+            onSecondaryContainer = onBg,
+            error = LightError,
+            onError = LightOnPrimary,
+            errorContainer = LightErrorContainer,
+            onErrorContainer = LightError,
+            background = bg,
+            onBackground = onBg,
+            surface = bg,
+            onSurface = onBg,
+            surfaceVariant = surf,
+            onSurfaceVariant = muted,
+            outline = accent,
+            outlineVariant = hairline,
+            surfaceContainerLowest = bg,
+            surfaceContainerLow = surfLow,
+            surfaceContainer = surf,
+            surfaceContainerHigh = surfHigh,
+            surfaceContainerHighest = surfHigh,
+        )
+    } else {
+        darkColorScheme(
+            primary = accent,
+            onPrimary = onAccent,
+            primaryContainer = surfHigh,
+            onPrimaryContainer = onBg,
+            secondary = muted,
+            onSecondary = bg,
+            secondaryContainer = surf,
+            onSecondaryContainer = onBg,
+            error = OledError,
+            onError = OledBlack,
+            errorContainer = OledErrorContainer,
+            onErrorContainer = OledError,
+            background = bg,
+            onBackground = onBg,
+            surface = bg,
+            onSurface = onBg,
+            surfaceVariant = surf,
+            onSurfaceVariant = muted,
+            outline = accent,
+            outlineVariant = hairline,
+            surfaceContainerLowest = bg,
+            surfaceContainerLow = surfLow,
+            surfaceContainer = surf,
+            surfaceContainerHigh = surfHigh,
+            surfaceContainerHighest = surfHigh,
+        )
+    }
+    return scheme to bgLight
+}
+
 @Composable
 fun MinimalisticCraftLauncherTheme(
     themeMode: ThemeMode = ThemeMode.OLED_BLACK,
+    customBgColorArgb: Long = 0xFF0A0D10L,
+    customAccentColorArgb: Long = 0xFFFFFFFFL,
+    hasWallpaper: Boolean = false,
+    glassEffectEnabled: Boolean = true,
     monochromeMode: Boolean = false,
     fontSizeScale: FontSizeScale = FontSizeScale.MEDIUM,
     fontFamily: FontFamilyOption = FontFamilyOption.SANS_SERIF,
@@ -111,6 +276,14 @@ fun MinimalisticCraftLauncherTheme(
         ThemeMode.OLED_BLACK -> {
             useLightBars = false
             OledBlackColorScheme
+        }
+        ThemeMode.GRAY_SLATE -> {
+            useLightBars = false
+            GraySlateColorScheme
+        }
+        ThemeMode.GREEN_TINT -> {
+            useLightBars = false
+            GreenTintColorScheme
         }
         ThemeMode.DARK -> {
             useLightBars = false
@@ -129,6 +302,11 @@ fun MinimalisticCraftLauncherTheme(
                 LightPaperColorScheme
             }
         }
+        ThemeMode.CUSTOM -> {
+            val (customScheme, isLight) = buildCustomColorScheme(customBgColorArgb, customAccentColorArgb)
+            useLightBars = isLight
+            customScheme
+        }
     }
     val colorScheme = if (monochromeMode) baseColorScheme.toMonochrome() else baseColorScheme
 
@@ -138,25 +316,32 @@ fun MinimalisticCraftLauncherTheme(
             val window = (view.context as? Activity)?.window
             if (window != null) {
                 val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = useLightBars
-                controller.isAppearanceLightNavigationBars = useLightBars
+                controller.isAppearanceLightStatusBars = useLightBars && !hasWallpaper
+                controller.isAppearanceLightNavigationBars = useLightBars && !hasWallpaper
             }
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = buildLauncherTypography(fontSizeScale, fontFamily),
-        content = content,
+    val glassState = LauncherGlassState(
+        hasWallpaper = hasWallpaper,
+        glassEnabled = glassEffectEnabled,
     )
+
+    CompositionLocalProvider(LocalLauncherGlass provides glassState) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = buildLauncherTypography(fontSizeScale, fontFamily),
+            content = content,
+        )
+    }
 }
 
-private fun androidx.compose.ui.graphics.Color.toGrayscale(): androidx.compose.ui.graphics.Color {
+private fun Color.toGrayscale(): Color {
     val luma = (0.299f * red + 0.587f * green + 0.114f * blue).coerceIn(0f, 1f)
-    return androidx.compose.ui.graphics.Color(red = luma, green = luma, blue = luma, alpha = alpha)
+    return Color(red = luma, green = luma, blue = luma, alpha = alpha)
 }
 
-private fun androidx.compose.material3.ColorScheme.toMonochrome(): androidx.compose.material3.ColorScheme =
+private fun ColorScheme.toMonochrome(): ColorScheme =
     copy(
         primary = primary.toGrayscale(),
         onPrimary = onPrimary.toGrayscale(),

@@ -4,6 +4,7 @@ import com.minimalistic.craftlauncher.data.model.AppInfo
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
 import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
+import com.minimalistic.craftlauncher.data.model.ChargingAnimationStyle
 import com.minimalistic.craftlauncher.data.model.ClockFormat
 import com.minimalistic.craftlauncher.data.model.ClockStyle
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
@@ -16,6 +17,7 @@ import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
+import com.minimalistic.craftlauncher.data.model.WidgetSize
 import com.minimalistic.craftlauncher.data.repository.AppsRepository
 import com.minimalistic.craftlauncher.data.repository.PreferencesRepository
 import com.minimalistic.craftlauncher.service.WellbeingRuntimeState
@@ -187,15 +189,15 @@ class LauncherViewModelTest {
         viewModel.closeDrawer()
         assertFalse(viewModel.uiState.value.isDrawerOpen)
 
-        // Customizing Swipe Left -> AI Assistant & Swipe Right -> Launch Notes
-        viewModel.setSwipeLeftGesture(GestureAction.openAiAssistant())
+        // Customizing Swipe Left -> Notifications, Swipe Right -> Launch Notes, and Widgets panel
+        viewModel.setSwipeLeftGesture(GestureAction.expandNotifications())
         viewModel.setSwipeRightGesture(GestureAction.launchApp(notes.packageName))
         viewModel.onSwipeLeftGesture()
-        assertTrue(appsRepo.aiAssistantOpened)
+        assertTrue(appsRepo.notificationsExpanded)
         viewModel.onSwipeRightGesture()
         assertEquals(notes.packageName, appsRepo.lastLaunchedPackage)
 
-        // Customizing Swipe Down -> Widgets Panel + Subscreen Backstack
+        // Subscreen Backstack
         viewModel.openSettings()
         viewModel.openSubScreen(LauncherSubScreen.HABIT_TRACKER)
         assertEquals(LauncherSubScreen.HABIT_TRACKER, viewModel.uiState.value.activeSubScreen)
@@ -212,6 +214,61 @@ class LauncherViewModelTest {
         // Built-in Widgets toggle
         viewModel.toggleBuiltInWidget(BuiltInWidgetType.HABIT_COUNTDOWN)
         assertTrue(BuiltInWidgetType.HABIT_COUNTDOWN in viewModel.uiState.value.preferences.enabledBuiltInWidgets)
+    }
+
+    @Test
+    fun v22Features_drawerIconsMultiRingsSnakeChargingThemeWallpaperAndWidgetResizeWork() = runTest {
+        val appsRepo = FakeAppsRepository(initialApps = listOf(app("Browser", "com.browser")))
+        val prefsRepo = FakePreferencesRepository(LauncherPreferences(onboardingCompleted = true))
+        val viewModel = LauncherViewModel(appsRepo, prefsRepo)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        // Toggle drawer app icons + monochrome
+        viewModel.setShowDrawerAppIcons(true)
+        assertTrue(viewModel.uiState.value.preferences.showDrawerAppIcons)
+
+        // Enable all 3 concentric rings & Home dot matrix simultaneously + Snake charging animation
+        viewModel.setShowBatteryRing(true)
+        viewModel.setShowDayRemainingRing(true)
+        viewModel.setShowGoalRing(true)
+        viewModel.setShowHomeGoalDots(true)
+        viewModel.setChargingAnimationStyle(ChargingAnimationStyle.SNAKE_EATER)
+
+        // Custom color theme + wallpaper + glass effect + heavy use warning threshold
+        viewModel.setCustomThemeColors(0xFF0D1B14L, 0xFFB8E2C8L)
+        viewModel.setCustomWallpaperPath("/tmp/custom_4k.jpg")
+        viewModel.setGlassEffectEnabled(true)
+        viewModel.setDailyHeavyUseWarningMinutes(60)
+
+        // Resizable craft widgets + hosted Android widget resize
+        viewModel.setBuiltInWidgetSize(BuiltInWidgetType.SCREEN_TIME_PULSE, WidgetSize.LARGE)
+        viewModel.addHostedWidget(
+            HostedWidgetRecord(
+                appWidgetId = 77,
+                providerPackage = "com.notes",
+                providerClass = "com.notes.Widget",
+                label = "Quick Notes",
+                size = WidgetSize.MEDIUM,
+            ),
+        )
+        viewModel.setHostedWidgetSize(77, WidgetSize.COMPACT)
+
+        val prefs = viewModel.uiState.value.preferences
+        assertTrue(prefs.showBatteryRing)
+        assertTrue(prefs.showDayRemainingRing)
+        assertTrue(prefs.showGoalRing)
+        assertTrue(prefs.showHomeGoalDots)
+        assertEquals(ChargingAnimationStyle.SNAKE_EATER, prefs.chargingAnimationStyle)
+        assertEquals(ThemeMode.CUSTOM, prefs.themeMode)
+        assertEquals(0xFF0D1B14L, prefs.customBgColorArgb)
+        assertEquals(0xFFB8E2C8L, prefs.customAccentColorArgb)
+        assertEquals("/tmp/custom_4k.jpg", prefs.customWallpaperPath)
+        assertTrue(prefs.glassEffectEnabled)
+        assertEquals(60, prefs.dailyHeavyUseWarningMinutes)
+        assertEquals(WidgetSize.LARGE, prefs.builtInWidgetSizes[BuiltInWidgetType.SCREEN_TIME_PULSE])
+        assertEquals(WidgetSize.COMPACT, prefs.hostedWidgets.first { it.appWidgetId == 77 }.size)
     }
 
     @Test
@@ -289,7 +346,7 @@ private class FakeAppsRepository(
 
     var lastLaunchedPackage: String? = null
     var lastUninstalledPackage: String? = null
-    var aiAssistantOpened: Boolean = false
+    var notificationsExpanded: Boolean = false
 
     override suspend fun getInstalledApps(): List<AppInfo> = apps
     override fun observePackageChanges(): Flow<Unit> = packageChanges
@@ -317,11 +374,10 @@ private class FakeAppsRepository(
     override fun openCalendarApp(): Boolean = true
     override fun openDialerApp(customPackage: String?): Boolean = true
     override fun openCameraApp(customPackage: String?): Boolean = true
-    override fun openAiAssistant(): Boolean {
-        aiAssistantOpened = true
+    override fun expandNotificationsPanel(): Boolean {
+        notificationsExpanded = true
         return true
     }
-    override fun expandNotificationsPanel(): Boolean = true
     override fun openDeviceSettings(): Boolean = true
     override fun openUsageAccessSettings(): Boolean = true
     override fun openOverlayPermissionSettings(): Boolean = true
@@ -372,8 +428,28 @@ private class FakePreferencesRepository(
         state.value = state.value.copy(themeMode = themeMode)
     }
 
+    override suspend fun setCustomThemeColors(bgColorArgb: Long, accentColorArgb: Long) {
+        state.value = state.value.copy(
+            themeMode = ThemeMode.CUSTOM,
+            customBgColorArgb = bgColorArgb,
+            customAccentColorArgb = accentColorArgb,
+        )
+    }
+
+    override suspend fun setCustomWallpaperPath(path: String?) {
+        state.value = state.value.copy(customWallpaperPath = path)
+    }
+
+    override suspend fun setGlassEffectEnabled(enabled: Boolean) {
+        state.value = state.value.copy(glassEffectEnabled = enabled)
+    }
+
     override suspend fun setMonochromeMode(enabled: Boolean) {
         state.value = state.value.copy(monochromeMode = enabled)
+    }
+
+    override suspend fun setShowDrawerAppIcons(show: Boolean) {
+        state.value = state.value.copy(showDrawerAppIcons = show)
     }
 
     override suspend fun setFontSizeScale(scale: FontSizeScale) {
@@ -394,6 +470,26 @@ private class FakePreferencesRepository(
 
     override suspend fun setHomeRingMode(mode: HomeRingMode) {
         state.value = state.value.copy(homeRingMode = mode)
+    }
+
+    override suspend fun setShowBatteryRing(show: Boolean) {
+        state.value = state.value.copy(showBatteryRing = show)
+    }
+
+    override suspend fun setShowDayRemainingRing(show: Boolean) {
+        state.value = state.value.copy(showDayRemainingRing = show)
+    }
+
+    override suspend fun setShowGoalRing(show: Boolean) {
+        state.value = state.value.copy(showGoalRing = show)
+    }
+
+    override suspend fun setShowHomeGoalDots(show: Boolean) {
+        state.value = state.value.copy(showHomeGoalDots = show)
+    }
+
+    override suspend fun setChargingAnimationStyle(style: ChargingAnimationStyle) {
+        state.value = state.value.copy(chargingAnimationStyle = style)
     }
 
     override suspend fun setDateFormat(dateFormat: DateFormatStyle) {
@@ -478,6 +574,10 @@ private class FakePreferencesRepository(
 
     override suspend fun setReminderIntervalMinutes(minutes: Int) {
         state.value = state.value.copy(reminderIntervalMinutes = minutes)
+    }
+
+    override suspend fun setDailyHeavyUseWarningMinutes(minutes: Int) {
+        state.value = state.value.copy(dailyHeavyUseWarningMinutes = minutes)
     }
 
     override suspend fun setTimeOverAction(action: TimeOverAction) {
@@ -610,8 +710,22 @@ private class FakePreferencesRepository(
         state.value = state.value.copy(enabledBuiltInWidgets = updated)
     }
 
+    override suspend fun setBuiltInWidgetSize(type: BuiltInWidgetType, size: WidgetSize) {
+        val updated = state.value.builtInWidgetSizes.toMutableMap()
+        updated[type] = size
+        state.value = state.value.copy(builtInWidgetSizes = updated)
+    }
+
     override suspend fun addHostedWidget(widget: HostedWidgetRecord) {
         state.value = state.value.copy(hostedWidgets = state.value.hostedWidgets + widget)
+    }
+
+    override suspend fun setHostedWidgetSize(appWidgetId: Int, size: WidgetSize) {
+        state.value = state.value.copy(
+            hostedWidgets = state.value.hostedWidgets.map {
+                if (it.appWidgetId == appWidgetId) it.copy(size = size) else it
+            },
+        )
     }
 
     override suspend fun removeHostedWidget(appWidgetId: Int) {

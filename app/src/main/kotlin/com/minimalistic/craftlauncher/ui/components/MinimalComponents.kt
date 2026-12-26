@@ -127,11 +127,22 @@ fun MinimalSectionCard(
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val glass = com.minimalistic.craftlauncher.ui.theme.LocalLauncherGlass.current
+    val resolvedContainer = when {
+        glass.isFrostedGlass -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.44f)
+        glass.hasWallpaper -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f)
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val resolvedBorder = if (glass.isFrostedGlass) {
+        Color.White.copy(alpha = 0.28f)
+    } else {
+        borderColor
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, borderColor),
+        color = resolvedContainer,
+        border = BorderStroke(if (glass.isFrostedGlass) 0.85.dp else 1.dp, resolvedBorder),
     ) {
         Column(
             modifier = Modifier

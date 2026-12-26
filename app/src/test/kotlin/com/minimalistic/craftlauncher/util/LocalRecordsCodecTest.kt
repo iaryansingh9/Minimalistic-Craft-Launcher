@@ -70,22 +70,22 @@ class LocalRecordsCodecTest {
         )
         assertEquals(launch, decodedLaunch)
 
-        val aiAction = GestureAction.openAiAssistant()
         assertEquals(
-            aiAction,
+            GestureAction.none(),
             LocalRecordsCodec.decodeGestureAction(
-                LocalRecordsCodec.encodeGestureAction(aiAction),
+                "OPEN_AI_ASSISTANT|",
                 GestureAction.none(),
             ),
         )
 
         val habits = listOf(
             HabitEntry(
-                id = "detox30",
-                title = "No Sugar | 30 Days",
-                targetDays = 30,
+                id = "detox365",
+                title = "Year Detox",
+                targetDays = 365,
                 completedDates = setOf("2026-12-24", "2026-12-25"),
                 isPrimary = true,
+                startDateIso = "2026-12-20",
             ),
         )
         assertEquals(habits, LocalRecordsCodec.decodeHabits(LocalRecordsCodec.encodeHabits(habits)))
@@ -96,12 +96,22 @@ class LocalRecordsCodecTest {
             LocalRecordsCodec.decodeBuiltInWidgets(LocalRecordsCodec.encodeBuiltInWidgets(builtIn)),
         )
 
+        val sizes = mapOf(
+            BuiltInWidgetType.HABIT_COUNTDOWN to com.minimalistic.craftlauncher.data.model.WidgetSize.LARGE,
+            BuiltInWidgetType.SCREEN_TIME_PULSE to com.minimalistic.craftlauncher.data.model.WidgetSize.COMPACT,
+        )
+        assertEquals(
+            sizes,
+            LocalRecordsCodec.decodeBuiltInWidgetSizes(LocalRecordsCodec.encodeBuiltInWidgetSizes(sizes)),
+        )
+
         val hosted = listOf(
             HostedWidgetRecord(
                 appWidgetId = 42,
                 providerPackage = "com.example.calendar",
                 providerClass = "com.example.calendar.MonthWidget",
                 label = "Calendar",
+                size = com.minimalistic.craftlauncher.data.model.WidgetSize.LARGE,
             ),
         )
         assertEquals(

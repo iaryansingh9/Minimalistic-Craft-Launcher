@@ -170,6 +170,57 @@ class LauncherUtilsTest {
         assertEquals("1:05", LauncherUtils.formatElapsedMmSs(65_000L))
     }
 
+    @Test
+    fun wellbeingRuntimeState_resumesElapsedSessionAndTriggersHeavyUseWarning() {
+        val pkg = "com.example.social.test"
+        com.minimalistic.craftlauncher.service.WellbeingRuntimeState.resetSessionElapsedMs(pkg)
+
+        // First open accumulates 3 minutes
+        assertEquals(
+            180_000L,
+            com.minimalistic.craftlauncher.service.WellbeingRuntimeState.addSessionElapsedMs(pkg, 180_000L),
+        )
+        // Switching via Recents and returning preserves 3 minutes rather than resetting to 0
+        assertEquals(
+            180_000L,
+            com.minimalistic.craftlauncher.service.WellbeingRuntimeState.getSessionElapsedMs(pkg),
+        )
+        // Adding 3 more minutes hits 6 minutes and fires heavy-use warning for a 5m threshold
+        com.minimalistic.craftlauncher.service.WellbeingRuntimeState.addSessionElapsedMs(pkg, 180_000L)
+        assertEquals(
+            true,
+            com.minimalistic.craftlauncher.service.WellbeingRuntimeState.shouldTriggerHeavyUseWarning(pkg, 5),
+        )
+        // Subsequent tick in the same bucket should not spam duplicate warnings
+        assertEquals(
+            false,
+            com.minimalistic.craftlauncher.service.WellbeingRuntimeState.shouldTriggerHeavyUseWarning(pkg, 5),
+        )
+
+        com.minimalistic.craftlauncher.service.WellbeingRuntimeState.resetSessionElapsedMs(pkg)
+        assertEquals(
+            0L,
+            com.minimalistic.craftlauncher.service.WellbeingRuntimeState.getSessionElapsedMs(pkg),
+        )
+    }
+
+    @Test
+    fun goalDotMatrix_computesCalendarElapsedDaysForYearGoal() {
+        val yearGoal = com.minimalistic.craftlauncher.data.model.HabitEntry(
+            id = "yr",
+            title = "365 Focus",
+            targetDays = 365,
+            completedDates = setOf("2026-12-20"),
+            isPrimary = true,
+            startDateIso = "2026-12-20",
+        )
+        val elapsed = com.minimalistic.craftlauncher.ui.widgets.computeWidgetGoalElapsedDays(
+            habit = yearGoal,
+            today = java.time.LocalDate.of(2026, 12, 26),
+        )
+        assertEquals(6, elapsed)
+    }
+
     private fun app(
         label: String,
         packageName: String,

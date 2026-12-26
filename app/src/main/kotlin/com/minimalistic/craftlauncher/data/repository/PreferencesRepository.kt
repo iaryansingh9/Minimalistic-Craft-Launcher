@@ -3,6 +3,7 @@ package com.minimalistic.craftlauncher.data.repository
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
 import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
+import com.minimalistic.craftlauncher.data.model.ChargingAnimationStyle
 import com.minimalistic.craftlauncher.data.model.ClockFormat
 import com.minimalistic.craftlauncher.data.model.ClockStyle
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
@@ -15,10 +16,11 @@ import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
+import com.minimalistic.craftlauncher.data.model.WidgetSize
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Local storage contract for launcher settings, pinned/hidden apps, gestures, habits, widgets, and digital wellbeing rules.
+ * Local storage contract for launcher settings, pinned/hidden apps, gestures, goals, widgets, and digital wellbeing rules.
  */
 interface PreferencesRepository {
     val preferences: Flow<LauncherPreferences>
@@ -37,7 +39,15 @@ interface PreferencesRepository {
 
     suspend fun setThemeMode(themeMode: ThemeMode)
 
+    suspend fun setCustomThemeColors(bgColorArgb: Long, accentColorArgb: Long)
+
+    suspend fun setCustomWallpaperPath(path: String?)
+
+    suspend fun setGlassEffectEnabled(enabled: Boolean)
+
     suspend fun setMonochromeMode(enabled: Boolean)
+
+    suspend fun setShowDrawerAppIcons(show: Boolean)
 
     suspend fun setFontSizeScale(scale: FontSizeScale)
 
@@ -48,6 +58,16 @@ interface PreferencesRepository {
     suspend fun setClockStyle(clockStyle: ClockStyle)
 
     suspend fun setHomeRingMode(mode: HomeRingMode)
+
+    suspend fun setShowBatteryRing(show: Boolean)
+
+    suspend fun setShowDayRemainingRing(show: Boolean)
+
+    suspend fun setShowGoalRing(show: Boolean)
+
+    suspend fun setShowHomeGoalDots(show: Boolean)
+
+    suspend fun setChargingAnimationStyle(style: ChargingAnimationStyle)
 
     suspend fun setDateFormat(dateFormat: DateFormatStyle)
 
@@ -92,6 +112,8 @@ interface PreferencesRepository {
 
     suspend fun setReminderIntervalMinutes(minutes: Int)
 
+    suspend fun setDailyHeavyUseWarningMinutes(minutes: Int)
+
     suspend fun setTimeOverAction(action: TimeOverAction)
 
     suspend fun setExitAndBlockMinutes(minutes: Int)
@@ -129,7 +151,7 @@ interface PreferencesRepository {
 
     suspend fun toggleFilteredNotificationApp(packageName: String)
 
-    // Habit Tracker
+    // Goal Tracker
     suspend fun upsertHabit(habit: HabitEntry)
 
     suspend fun toggleHabitDate(habitId: String, isoDate: String)
@@ -143,7 +165,11 @@ interface PreferencesRepository {
 
     suspend fun toggleBuiltInWidget(type: BuiltInWidgetType)
 
+    suspend fun setBuiltInWidgetSize(type: BuiltInWidgetType, size: WidgetSize)
+
     suspend fun addHostedWidget(widget: HostedWidgetRecord)
+
+    suspend fun setHostedWidgetSize(appWidgetId: Int, size: WidgetSize)
 
     suspend fun removeHostedWidget(appWidgetId: Int)
 

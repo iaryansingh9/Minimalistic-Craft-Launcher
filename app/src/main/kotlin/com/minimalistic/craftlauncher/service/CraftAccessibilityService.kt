@@ -23,7 +23,8 @@ import kotlinx.coroutines.launch
 /**
  * Local on-device Accessibility Service ("Precision Mode") for:
  * - Detecting blocked apps and showing the "Ouch!" digital detox intercept
- * - Enforcing Mindful Launch Delay & In-App Time Reminders with resilient Floating Progress Bar HUD
+ * - Enforcing Mindful Launch Delay & Persistent In-App Time Reminders (resumes across Recents/reopens)
+ * - Rendering frameless thin Floating Progress Line + Reverse Countdown HUD + Daily Heavy Use warnings
  * - Detecting & backing out of YouTube Shorts / Instagram Reels / Facebook Reels / Snapchat Spotlight
  * - Performing optional Double-Tap to Lock Screen and Swipe-Down Notifications actions
  */
@@ -37,7 +38,7 @@ class CraftAccessibilityService : AccessibilityService() {
     private var currentPrefs: LauncherPreferences = LauncherPreferences()
     private var currentForegroundPkg: String? = null
     private var currentForegroundLabel: String = ""
-    private var foregroundStartMs: Long = 0L
+    private var lastTickMs: Long = 0L
     private var lastReelsBlockMs: Long = 0L
     private var reminderTriggeredForSession: Boolean = false
     private var tickerRunnable: Runnable? = null
@@ -45,6 +46,7 @@ class CraftAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        WellbeingRuntimeState.ensureInitialized(applicationContext)
         prefsRepository = DataStorePreferencesRepository(applicationContext)
         overlayManager = MindfulOverlayManager(applicationContext)
         WellbeingRuntimeState.setAccessibilityRunning(true)
@@ -82,7 +84,7 @@ class CraftAccessibilityService : AccessibilityService() {
         val eventPkg = event.packageName?.toString() ?: return
         val eventType = event.eventType
 
-        // If user returned directly to Minimalistic Craft Launcher's MainActivity, stop in-app tracking.
+        // Returning to launcher stops active ticking UI cleanly (WITHOUT erasing persistent elapsed progress)
         if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             eventPkg == applicationContext.packageName
         ) {
@@ -93,7 +95,7 @@ class CraftAccessibilityService : AccessibilityService() {
             }
         }
 
-        // Ignore transient overlays (keyboards/IME, SystemUI shade, permission dialogs) so active app HUD isn't killed.
+        // Ignore transient overlays (keyboards/IME, SystemUI shade, permission dialogs) so active app HUD continues seamlessly
         val resolvedPkg = if (isTransientOverlayPackage(eventPkg)) {
             resolveActiveAppPackage()
         } else {
@@ -146,7 +148,6 @@ class CraftAccessibilityService : AccessibilityService() {
         currentForegroundPkg = pkg
         val label = resolveAppLabel(pkg)
         currentForegroundLabel = label
-        foregroundStartMs = System.currentTimeMillis()
         reminderTriggeredForSession = false
         stopProgressTicker()
 
@@ -191,7 +192,7 @@ class CraftAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 3. Start In-App Time Reminder & Floating Progress Bar HUD if applicable
+        // 3. Resume persistent In-App Time Reminder & thin Floating Progress Line HUD
         if (shouldRunFloatingOrReminder(pkg)) {
             startInAppReminderSession(pkg, label)
         } else {
@@ -209,7 +210,8 @@ class CraftAccessibilityService : AccessibilityService() {
 
     private fun startInAppReminderSession(pkg: String, label: String) {
         if (!currentPrefs.inAppReminderActive) return
-        foregroundStartMs = System.currentTimeMillis()
+        WellbeingRuntimeState.ensureInitialized(applicationContext)
+        lastTickMs = System.currentTimeMillis()
         reminderTriggeredForSession = false
         stopProgressTicker()
 
@@ -229,26 +231,47 @@ class CraftAccessibilityService : AccessibilityService() {
                     return
                 }
 
+                val now = System.currentTimeMillis()
+                val delta = (now - lastTickMs).coerceIn(0L, 2_500L)
+                lastTickMs = now
+
                 val limitMs = currentPrefs.reminderIntervalMinutes.coerceAtLeast(1) * 60_000L
-                val elapsed = System.currentTimeMillis() - foregroundStartMs
+                val totalElapsed = WellbeingRuntimeState.addSessionElapsedMs(pkg, delta)
 
                 if (currentPrefs.floatingProgressBar) {
                     overlayManager.updateFloatingProgressBar(
-                        appLabel = label,
-                        elapsedMs = elapsed,
+                        elapsedMs = totalElapsed,
                         limitMs = limitMs,
                     )
                 } else {
                     overlayManager.hideFloatingProgressBar()
                 }
 
-                if (elapsed >= limitMs && !reminderTriggeredForSession) {
+                // Heavy daily use alert across cumulative foreground usage today
+                if (WellbeingRuntimeState.shouldTriggerHeavyUseWarning(
+                        pkg,
+                        currentPrefs.dailyHeavyUseWarningMinutes,
+                    )
+                ) {
+                    val dailyMins = WellbeingRuntimeState.getDailyElapsedMinutes(pkg)
+                    overlayManager.showHeavyUsageWarning(
+                        appLabel = label,
+                        dailyMinutes = dailyMins,
+                        onCloseApp = {
+                            stopSessionTracking()
+                            performGlobalAction(GLOBAL_ACTION_HOME)
+                        },
+                        onDismiss = {},
+                    )
+                }
+
+                if (totalElapsed >= limitMs && !reminderTriggeredForSession) {
                     if (pkg in currentPrefs.mindfulMonitoredPackages || !currentPrefs.floatingProgressBarAllApps) {
                         reminderTriggeredForSession = true
                         triggerTimeOverAction(pkg, label)
                     } else {
-                        // Gentle periodic loop reset for non-strict apps using floating HUD
-                        foregroundStartMs = System.currentTimeMillis()
+                        // Reset cleanly for next cycle on non-monitored apps using All-Apps HUD
+                        WellbeingRuntimeState.resetSessionElapsedMs(pkg)
                         mainHandler.postDelayed(this, 1_000L)
                     }
                 } else {
@@ -263,37 +286,57 @@ class CraftAccessibilityService : AccessibilityService() {
     private fun triggerTimeOverAction(pkg: String, label: String) {
         val action = currentPrefs.timeOverAction
         val exitMinutes = currentPrefs.exitAndBlockMinutes
+
+        // Session limit reached — clear accumulated timer so post-block/extension cycle starts cleanly at 0
+        WellbeingRuntimeState.resetSessionElapsedMs(pkg)
+        WellbeingRuntimeState.clearApproval(pkg)
+
+        if (action == TimeOverAction.EXIT_AND_BLOCK) {
+            stopSessionTracking()
+            val blockUntil = System.currentTimeMillis() + exitMinutes * 60_000L
+            serviceScope.launch {
+                prefsRepository.blockApps(
+                    listOf(
+                        BlockedAppEntry(
+                            packageName = pkg,
+                            appLabel = label,
+                            blockedUntilEpochMs = blockUntil,
+                            reason = "In-app time limit",
+                        ),
+                    ),
+                )
+            }
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            overlayManager.showBlockedIntercept(
+                appLabel = label,
+                blockedUntilText = LauncherUtils.formatEpochToBlockedUntil(blockUntil),
+                onClose = { performGlobalAction(GLOBAL_ACTION_HOME) },
+            )
+            return
+        }
+
         overlayManager.showTimeOverReminder(
             appLabel = label,
             action = action,
             exitBlockMinutes = exitMinutes,
             onExtend = {
-                foregroundStartMs = System.currentTimeMillis()
+                WellbeingRuntimeState.resetSessionElapsedMs(pkg)
                 reminderTriggeredForSession = false
-                WellbeingRuntimeState.approveTemporaryAccess(pkg)
+                WellbeingRuntimeState.approveTemporaryAccess(
+                    pkg,
+                    durationMs = currentPrefs.reminderIntervalMinutes * 60_000L + 60_000L,
+                )
                 startInAppReminderSession(pkg, label)
             },
             onExitAndBlock = {
+                WellbeingRuntimeState.resetSessionElapsedMs(pkg)
                 stopSessionTracking()
                 performGlobalAction(GLOBAL_ACTION_HOME)
-                if (action == TimeOverAction.EXIT_AND_BLOCK) {
-                    val blockUntil = System.currentTimeMillis() + exitMinutes * 60_000L
-                    serviceScope.launch {
-                        prefsRepository.blockApps(
-                            listOf(
-                                BlockedAppEntry(
-                                    packageName = pkg,
-                                    appLabel = label,
-                                    blockedUntilEpochMs = blockUntil,
-                                    reason = "In-app time limit",
-                                ),
-                            ),
-                        )
-                    }
-                }
             },
             onOnlyRemind = {
-                overlayManager.hideFloatingProgressBar()
+                WellbeingRuntimeState.resetSessionElapsedMs(pkg)
+                reminderTriggeredForSession = false
+                startInAppReminderSession(pkg, label)
             },
         )
     }
@@ -330,7 +373,6 @@ class CraftAccessibilityService : AccessibilityService() {
                 scheduleFollowUpShortVideoExit(pkg)
             }
         } else if (allowDelayedRecheck) {
-            // Tabs & Litho player views often inflate 200-350ms after tap/click; perform one fast async re-check.
             delayedReelsCheckRunnable?.let { mainHandler.removeCallbacks(it) }
             val recheck = Runnable {
                 if (!currentPrefs.shortVideosMasterEnabled) return@Runnable
@@ -454,7 +496,7 @@ class CraftAccessibilityService : AccessibilityService() {
                 }
 
                 if (isSelectedTabMatching(node, setOf("shorts", "youtube shorts")) ||
-                    ((node.isSelected || node.isChecked) && id.contains("pivot_shorts"))
+                    (isNodeSelectedOrChecked(node) && id.contains("pivot_shorts"))
                 ) {
                     return@hasMatchingNode true
                 }
@@ -524,7 +566,7 @@ class CraftAccessibilityService : AccessibilityService() {
                 }
 
                 if (isSelectedTabMatching(node, setOf("reels", "reels tab")) ||
-                    ((node.isSelected || node.isChecked) && id.contains("clips_tab"))
+                    (isNodeSelectedOrChecked(node) && id.contains("clips_tab"))
                 ) {
                     return@hasMatchingNode true
                 }
@@ -606,16 +648,25 @@ class CraftAccessibilityService : AccessibilityService() {
         return false
     }
 
+    @Suppress("DEPRECATION")
+    private fun isNodeSelectedOrChecked(node: AccessibilityNodeInfo): Boolean {
+        val checkedState = if (Build.VERSION.SDK_INT >= 36) {
+            node.checked != 0
+        } else {
+            node.isChecked
+        }
+        return node.isSelected || checkedState
+    }
+
     private fun isSelectedTabMatching(node: AccessibilityNodeInfo, expectedLabels: Set<String>): Boolean {
         val desc = node.contentDescription?.toString().orEmpty().trim().lowercase()
         val text = node.text?.toString().orEmpty().trim().lowercase()
         val labelMatch = desc in expectedLabels || text in expectedLabels ||
             expectedLabels.any { desc.startsWith("$it,") || desc.startsWith("$it ") }
 
-        if (labelMatch && (node.isSelected || node.isChecked)) return true
+        if (labelMatch && isNodeSelectedOrChecked(node)) return true
 
-        // Check selected parent container or selected immediate child in Compose/Material NavigationBar items
-        if (node.isSelected || node.isChecked) {
+        if (isNodeSelectedOrChecked(node)) {
             for (i in 0 until node.childCount) {
                 val child = node.getChild(i) ?: continue
                 val cDesc = child.contentDescription?.toString().orEmpty().trim().lowercase()
