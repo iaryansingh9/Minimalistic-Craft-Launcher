@@ -491,7 +491,11 @@ fun CraftBuiltInWidgetCard(
     }
 
     Box(modifier = Modifier.fillMaxWidth()) {
-        MinimalSectionCard(modifier = cardModifier) {
+        MinimalSectionCard(
+            modifier = cardModifier,
+            showBorder = showDragResizeHandle,
+            borderColor = if (showDragResizeHandle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ) {
             when (type) {
                 BuiltInWidgetType.HABIT_COUNTDOWN -> {
                     val primary = preferences.habits.firstOrNull { it.isPrimary } ?: preferences.habits.firstOrNull()
@@ -965,7 +969,11 @@ fun HostedAndroidWidgetCard(
     }
 
     Box(modifier = Modifier.fillMaxWidth()) {
-        MinimalSectionCard(modifier = cardModifier) {
+        MinimalSectionCard(
+            modifier = cardModifier,
+            showBorder = showDragResizeHandle,
+            borderColor = if (showDragResizeHandle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ) {
             if (onRemove != null || onSizeChange != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

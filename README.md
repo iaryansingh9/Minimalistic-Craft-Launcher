@@ -1,231 +1,176 @@
-# Minimalistic Craft Launcher
+# Minimalistic Craft Launcher — Free Minimalist Android Launcher (100% Offline)
 
 <p align="center">
-  <strong>A calm, distraction-free, 100% offline Android Launcher &amp; Digital Wellbeing suite built with Kotlin, Jetpack Compose, and Material 3.</strong>
+  <strong>A free, open-source Minimalist Android Launcher &amp; Digital Wellbeing home screen built with Kotlin, Jetpack Compose, and Material 3 — 100% offline with zero internet permissions, zero ads, and zero tracking.</strong>
 </p>
 
 <p align="center">
-  <img alt="Version 2.3.0" src="https://img.shields.io/badge/Release-v2.3.0-000000?style=flat-square&logoColor=white" />
-  <img alt="Android API 26+" src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-1C1C1C?style=flat-square" />
+  <a href="https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases/latest">
+    <img alt="Latest Release v2.4.0" src="https://img.shields.io/badge/Release-v2.4.0-000000?style=flat-square&logo=github" />
+  </a>
+  <img alt="Free & Open Source" src="https://img.shields.io/badge/License-MIT%20Free%20Open%20Source-1C1C1C?style=flat-square" />
+  <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-1C1C1C?style=flat-square" />
   <img alt="Kotlin & Jetpack Compose" src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose%20M3-1C1C1C?style=flat-square" />
-  <img alt="Offline First" src="https://img.shields.io/badge/Network-100%25%20Offline-1C1C1C?style=flat-square" />
-  <img alt="Local Storage" src="https://img.shields.io/badge/Storage-DataStore%20%2B%20SQLite-1C1C1C?style=flat-square" />
+  <img alt="100% Offline" src="https://img.shields.io/badge/Network-0%25%20Internet%20Permission-059669?style=flat-square" />
 </p>
 
 ---
 
 ## About the App
 
-**Minimalistic Craft Launcher** is a Minimalist Phone-inspired Android home screen and digital-wellbeing companion designed to curb compulsive scrolling while keeping every bit of data strictly on your phone.
+Looking for a lightweight, **free Android launcher**, **minimalist phone launcher**, or **distraction-free home screen** without subscriptions, accounts, telemetry, or battery drain?
 
-Choose between the signature **Aurora Dark** & **Aurora Light** prism wallpapers (live animated or static), a true **Pure Black (`#000000`) OLED** monochrome palette, or your own local **4K photo + custom color tint** with an adjustable **Liquid Glass** blur slider (`0%–100%`) and one-tap **Lock Screen sync**. All paired with the bundled circular-dot **`NothingDot`** typography, zero Home screen bleed-through behind drawers/menus, directional finger-tracking gestures, selected-app floating session bars, precision YouTube Shorts/Reels protection, and **zero network permissions**.
+**Minimalistic Craft Launcher** combines the clean calm of a **Minimalist Phone launcher** with the power-user polish of **OpenLauncher**, **Nothing-style dot-matrix typography (`NothingDot`)**, an interactive **Punch-Hole Mini-Popup Hub** (Music, Timer, Next Alarm & Stopwatch), an **Open A–Z Directory Drawer**, **Force Outline monochrome icons**, **Clean Empty Home Canvas** mode, **Mindful Launch Delay**, and **YouTube Shorts / Instagram Reels blocking** — all strictly on your device with **zero `INTERNET` permissions**.
 
 ### Who Is It For?
-- **Minimalists seeking intentional focus** who want crisp text-first or icon-assisted app drawers, a circular punch-hole Hub, mindful launch delays, non-bypassable session timers, and goal dot matrices.
-- **Privacy-focused Android users** who reject cloud accounts, telemetry, Firebase, or third-party SDKs—even for Accessibility, Notification filtering, Widgets, and Wallpapers.
-- **Customization enthusiasts** who appreciate true OLED black themes, real dot-matrix fonts, smooth closed capsule/circle clock rings, and fluid corner-drag widget resizing.
+- **Minimalists & Focus Seekers**: Eliminate clutter with **Clean Empty Home Canvas** mode, text-first or Forced Outline icons, movable clock styles, invisible circular corner triggers, and Swipe-Up Widgets Drawer.
+- **Privacy-First Android Users**: 100% offline free Android launcher with zero Firebase, zero ads, zero telemetry, and zero network access (`aapt2` verified).
+- **Digital Wellbeing Builders**: Built-in **7-second Mindful Launch Delay**, persistent anti-cheat floating session bars, **1h–30d App Blocking**, **Shorts & Reels blocker**, local screen-time trends, and PIN/Biometric **App Lock**.
 
 ---
 
-## Key Features (v2.3.0)
+## What's New & Key Features (`v2.4.0`)
 
-### 1. Aurora Themes, Pure Black OLED, Genuine `NothingDot` Font & Liquid Glass
-- **Wallpaper & Theme Presets**: Switch effortlessly between **Aurora Dark** (default), **Aurora Light**, **Pure Black OLED**, or **Custom Palette / Local 4K Photo**, with a toggle for **live subtle gradient motion** or calm static gradients.
-- **Bundled Circular-Dot Matrix Typography**: Powered by a genuine circular dot-matrix font (`nothing_dot.ttf` across weights), alongside **Sans Serif**, **Monospace**, **Condensed**, and **Light** choices with adjustable text sizes (`Small` to `Extra Large`).
-- **Liquid Glass Blur & Zero Home Bleed-Through**: Adjustable blur intensity slider (`0%–100%`) across Drawer & Settings surfaces while cleanly fading the Home foreground layer out so underlying apps/widgets never bleed through.
-- **Lock Screen Sync & Monochrome Grayscale**: Sync the active Aurora/Custom theme straight to Android's lock screen (`SET_WALLPAPER` / `FLAG_LOCK`), plus **Monochrome mode** with optional system-wide grayscale support (`WRITE_SECURE_SETTINGS` via ADB or Android Accessibility Color Correction).
+### 1. Clean Empty Home Canvas & Punch-Hole Auto-Hide Mini-Popup Box
+- **Blank Empty Home Mode**: One-tap **Clean Empty Home Canvas** toggle in Settings hides Search Bar, Fixed Music Card, Notification Banner, Clock, Quick Chips, Favorites, and Corner Icons cleanly so you keep a 100% distraction-free Home screen (and position only the items you want freely via **Clock X/Y**, **Favorites X/Y**, and **Corner-Drag Widget Resizing**).
+- **Auto-Hiding Punch-Hole Hub (Music · Timer · Alarm · Stopwatch)**: Fixed music clutter stays off Home by default. Tap the calibrated camera punch-hole circle (aligned with **X / Y / Size** sliders) to pop open a compact box right beneath the punch-hole showing:
+  - **Music** track details + `⏮ / ▶❚❚ / ⏭` playback controls
+  - **Countdown Timer** (`+5m`, Play/Pause, Reset + active app limit countdown)
+  - **Next Alarm** (reads Android `AlarmManager.nextAlarmClock` locally)
+  - **Stopwatch** (`Start / Stop / Reset`)
+  - Automatically collapses back into the punch-hole circle after **~5 seconds** (or immediately on re-tap).
+- **Invisible Circular Corner Triggers**: Swipe past the invisible circular trigger radius around bottom-left **Phone** and bottom-right **Camera** icons in any direction for deliberate zero-accidental launches.
 
-### 2. Circular Punch-Hole Hub, Single Progressive Clock Ring & Separate Dot Matrix
-- **Circular Punch-Hole Camera Hub**: Lightweight floating status ring centered around your device camera cutout (`Always`, `Auto-Hide 5s`, or `Hidden`) that expands on tap into a floating pill showing battery level, active mindful timer, and filtered notifications.
-- **Single Clean Progressive Clock Ring**: Displays **one unified metric** at a time—**Battery %**, **24h Day Remaining**, **Day/Night Cycle (`6AM–6PM` / `6PM–6AM`)**, or **Goal %**—drawn smoothly around **4 closed ring shapes**: **Circle**, **Slim Horizontal Capsule**, **Smooth Oval**, and **Wide Stadium** (zero harsh cutouts).
-- **Clean Charging Effects**: Toggle between **Breathing Glow**, **Clean Orbit**, or **Static** when charging.
-- **Spacious Dot Matrix Card**: Independent Home dot-matrix indicator switchable between **Goal Tracker (`1–3650d`)**, **Year (`365d`)**, and **24h Day** progress with `"Oh, you missed up!"` accountability nudges.
+### 2. Unified Local Search Bar, Voice Search & Ask Gemini
+- **All-in-One Search Bar**: Search **installed apps**, **app shortcuts**, **device contacts**, **local device files**, and **web engines** (**DuckDuckGo**, **Google**, **Startpage**, **Brave Search**, **Kagi**) from one bar — plus **`RECORD_AUDIO` Voice Search** mic button.
+- **Search Modes & Dynamic Placement**: Choose **Off**, **Unified Search**, or **Ask Gemini**; place the bar **Below Clock** or at **Home Bottom** (and **Top** or **Bottom** in the App Drawer) with the **Settings gear icon** dynamically moving alongside it.
 
-### 3. Center-Wide Directional Gestures & Dual-Mode App Drawer
-- **Full-Screen Finger-Tracking Gestures**: Swipe from anywhere on Home—even the dead center over the clock or pinned apps—to smoothly pull open the Drawer from **Bottom**, **Left**, or **Right** matching your configured direction.
-- **4-Way + Double-Tap Customizer**: Map **Swipe Up**, **Swipe Down**, **Swipe Left**, **Swipe Right**, and **Double-Tap** cleanly across App Drawer, Notifications Shade, Widgets & Goals, Screen Time, Search, or any specific app (zero forced AI shortcuts).
-- **Classic Text + Icons / Grid Modes**: Keep the **Old Classic Pure Text** list, or switch under **Home screen & drawer settings** to **List with Icons** or **Grid (`3` / `4` / `5` columns)** with an icon-size slider (`22dp–52dp`).
-- **Top Search + Inline Gear & A–Z Rail**: Quick search bar with the Settings gear placed cleanly beside it, toggleable **Favorites** & **Recently installed** sections, right-edge `A–Z` fast scrubber, and long-press actions (**Pin/Unpin**, **Block now**, **App Info**, **Uninstall**).
+### 3. Built-in Outline Icon Pack (`Force Outline`) & App Options Menu
+- **Force Outline Icon Processor**: Included white monochrome **Outline Icon Pack** plus an algorithmic **Force Outline** mode that automatically converts 1st-party and 3rd-party icons into matching white line-art icons.
+- **Long-Press / Context Bottom Sheet & App Lock**: Pin/Unpin favorites, launch **App Shortcuts**, organize into **Folders** (*Sorted with apps* or *Own section*; *Bottom Sheet* or *Expanded Inline*), **Rename** apps locally, pick per-app **Icon Overrides**, **Hide from Drawer**, protect sensitive apps with **App Lock (PIN + Biometric)**, or view App Info / Uninstall.
 
-### 4. Selected-Apps Floating Bar (4 Styles), Anti-Cheat Timers & Shorts/Reels Blocker
-- **Strictly Scoped Floating Progress Bar**: Renders **only** inside apps you explicitly monitor in **Mindful Delay & In-App Time Reminder**—utility apps stay uncluttered.
-- **4 Selectable HUD Styles**: Pick **Slim Edge Line**, **Corner Pill**, **Segmented Blocks**, or **Minimal Horizon Fade**.
-- **Persistent Anti-Cheat Timers**: Elapsed session time persists locally across leaving via Recents or closing/reopening an app, resuming right where you left off.
-- **Precision Short Videos / Reels Blocker (`ShortVideoDetector`)**: Detects active **YouTube Shorts**, **Instagram Reels**, **Facebook Reels**, and **Snapchat Spotlight** tabs/players while protecting regular long YouTube videos (even when **Remix** is shown on the player) and Home feed carousels (`"Short videos blocked by Minimalistic Craft Launcher"`).
+### 4. Dual App Drawer (`Open A–Z Directory` + Classic / Grid) & Alphabet Rail
+- **Two Complete Drawer Experiences**: Switch between **Classic Text List** / **List + Icons** / **3–5 Grid Columns** and the **OpenLauncher-style A–Z App Directory** with a smooth floating **circular letter bubble** when scrubbing.
+- **Alphabet Rail Controls**: Enable **Alphabet Rail on Home**, enable **Both Sides**, and adjust vertical **Alphabet Position** (`0%–100%`). *(Clean build — zero left-hand mode, zero backup/export bloat.)*
 
-### 5. Free-Drag Resizable Widgets, Block Now (`1h–30d`), Screen Time & Notifications
-- **Corner-Drag Resizable Widgets**: Resize built-in **Screen Usage Today**, **Goal Momentum**, **Battery & Day Left**, or local **Android `AppWidgetHost`** cards smoothly from `55%–100%` width and `72–340dp` height.
-- **Block Now (`1h–30d`) & Blocking Schedules**: Inspect 7-day screen time, slide **SLIDE TO BLOCK** (`"Ouch!"` full-screen intercept with unblock timestamp), and schedule recurring `M–S` detox rules.
-- **Local Screen Time Trends & Notification Filter**: 7-day usage trend charts, Today/7d/30d breakdown, Productivity gauge, and SQLite-backed filtered notification inbox.
+### 5. Clock Designs, Real-Time Settings Live Preview & Universal Charging
+- **Outline Bold + Modern Clocks**: Preserves **Outline Bold** clock (date + battery %) alongside **Minimal Ring**, **Orbital Chrono**, **Dual Split**, **Capsule**, and **Stacked Bold**, with **Font Weight**, **Custom Font**, **Hide Clock**, and **X/Y Position** controls.
+- **Universal Charging Indicators**: Works seamlessly on every clock style — ring styles animate on the perimeter (**Breathing Glow**, **Clean Orbit**, **Aurora Wave**, **Kinetic Ribbon**, **Static**), while non-ring clocks show an integrated minimal charging bar underneath.
+- **Real-Time A-to-Z Settings Live Preview**: Preview every Home and Drawer change (clock, fonts, separate Home/Drawer text sizes, Forced Outline icons, Liquid Glass blur, wallpaper dim, punch-hole alignment, and Empty Home state) live inside Settings before leaving.
+
+### 6. Fixed Mindful Delay Timer (`7s -> 0s`), Anti-Cheat Bars & Shorts Blocker
+- **Reliable `CountDownTimer` & Zero-Flicker Grace Period**: Mindful Launch Delay ticks `7s -> 6s -> ... -> 0s` on Android's Main thread, ignores repeated Accessibility window/content events while visible or within a 3-minute session grace period, and resets cleanly only when returning to Home (or tapping `CLOSE`).
+- **4 Scoped Floating Progress Bar Styles**: **Slim Edge Line**, **Corner Pill**, **Segmented Blocks**, and **Minimal Horizon Fade** strictly inside monitored apps, plus unified bar-off punch-hole routing.
+- **Precision Short Videos / Reels Blocker (`ShortVideoDetector`)**: Blocks **YouTube Shorts**, **Instagram Reels**, **Facebook Reels**, and **Snapchat Spotlight** while letting normal long YouTube videos play uninterrupted.
+- **1h–30d Block Now, Blocking Schedules, Notification Filter & Goal Dot Matrix**: Full-screen `"Ouch!"` detox intercept, recurring `M–S` blocking schedules, local SQLite notification filter inbox, and 7-day Screen Time analytics.
 
 ---
 
 ## Screenshots / Preview
 
-| Aurora Dark, NothingDot & Capsule/Ring | Classic & Icon App Drawer (Zero Bleed) | Mindful Delay, Floating Bars & Shorts Guard |
+| Minimalist Home & Punch-Hole Popup | Open A–Z Drawer & Outline Icons | Unified Local Search & Widgets |
 | :---: | :---: | :---: |
-| ![Home Screen](assets/screenshots/home_screen.png) | ![App Drawer](assets/screenshots/app_drawer.png) | ![Mindful Delay & Floating HUD](assets/screenshots/search.png) |
+| ![Home Screen](assets/screenshots/home_screen.png) | ![App Drawer](assets/screenshots/app_drawer.png) | ![Unified Search & Widgets](assets/screenshots/search.png) |
 
-| Block Now (`1h–30d`) & Screen Time Trends | Settings, Liquid Glass & Goal Tracker |
+| Mindful Delay (`7s->0s`), Block & Trends | Real-Time Settings Live Preview |
 | :---: | :---: |
 | ![Wellbeing & Analytics](assets/screenshots/wellbeing_analytics.png) | ![Settings & Customization](assets/screenshots/settings.png) |
 
 ---
 
-## Local Permissions Required (100% Offline)
+## Local Permissions Overview (100% On-Device)
 
-Every permission is optional during basic launcher usage and stays **100% on-device**. Minimalistic Craft Launcher declares **zero internet or network permissions**.
+Every advanced permission is optional and processed **100% locally**. Zero `INTERNET` or `ACCESS_NETWORK_STATE` permissions are declared anywhere in the app.
 
-| Permission / Service | Why It Is Used | Stored / Processed Where |
+| Permission / Service | Purpose (Strictly On-Device) | Data Storage |
 | :--- | :--- | :--- |
-| **`PACKAGE_USAGE_STATS`** *(Usage Access)* | Powers **Screen Time & Usage Trends** and the **Screen Usage Today** widget. | On-device `UsageStatsManager` queries only |
-| **`SYSTEM_ALERT_WINDOW`** *(Display Over Other Apps)* | Renders the **Floating Progress Bar**, **Camera Punch-Hole Hub**, **Mindful Delay** modal, heavy-use alerts, and **"Ouch!"** overlays. | Local UI overlay (`WindowManager`) |
-| **`BIND_ACCESSIBILITY_SERVICE`** *(Precision Mode)* | Tracks foreground app sessions across Recents, blocks Shorts/Reels views precisely, and enables Double-Tap to Lock. | In-memory + local `SharedPreferences` |
-| **`BIND_NOTIFICATION_LISTENER_SERVICE`** | Holds distracting notifications inside the calm **Notification Filter** tab. | Local SQLite DB (`craft_filtered_notifications.db`) |
-| **`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`** | Keeps schedules, persistent timers, and Precision Mode reliable in the background. | Android Power Manager policy |
-| **`SET_WALLPAPER`**, **`EXPAND_STATUS_BAR`**, **`POST_NOTIFICATIONS`**, **`REQUEST_DELETE_PACKAGES`** | Syncs theme wallpaper to Lock Screen (`FLAG_LOCK`), opens notification shade, shows optional filter summary badge, and handles app uninstall dialogs. | Local Android system APIs |
+| **`PACKAGE_USAGE_STATS`** | Powers local **Screen Time Trends** & **Screen Usage Today** widget. | On-device `UsageStatsManager` queries |
+| **`SYSTEM_ALERT_WINDOW`** | Displays **Mindful Delay** modal, **Punch-Hole Hub**, **Floating Progress Bar**, and `"Ouch!"` block screens. | Local `WindowManager` overlay |
+| **`BIND_ACCESSIBILITY_SERVICE`** | Monitors selected-app limits across Recents, blocks Shorts/Reels views, and supports Double-Tap Lock. | In-memory + local `SharedPreferences` |
+| **`BIND_NOTIFICATION_LISTENER_SERVICE`** | Holds noisy alerts in **Notification Filter** and powers active media controls in Punch-Hole Hub. | Local SQLite DB (`craft_filtered_notifications.db`) |
+| **`READ_CONTACTS` / `READ_MEDIA_*` / `RECORD_AUDIO`** | Optional local Search Bar lookups (contacts, local files) and offline voice search intent. | Local queries only |
+| **`USE_BIOMETRIC` / `READ_CALENDAR` / `SET_WALLPAPER`** | Biometric **App Lock**, optional Home **NOW Calendar** agenda strip, and Lock Screen wallpaper sync. | Android System APIs |
+| **`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`** | Keeps blocking schedules and session timers active without background kills. | Android Power Manager |
 
 ---
 
-## Download & Installation Guide
+## Download & Installation Guide (Free APK)
 
-Install directly on any phone or tablet running **Android 8.0 (Oreo / API 26)** or newer.
+Works on any **Android 8.0 (Oreo / API 26)** or newer phone or tablet:
 
-### Step 1: Download the v2.3.0 APK
-1. Open the **[v2.3.0 Release page](https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases/tag/v2.3.0)** on your Android device (or browse **[All Releases](https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases)**).
-2. Download **`Minimalistic-Craft-Launcher-v2.3.0-debug.apk`** from the Assets section.
-
-### Step 2: Allow "Install from Unknown Sources"
-1. Tap the downloaded `.apk` file in your browser downloads or **Files** app.
-2. When prompted *"Your phone currently isn't allowed to install unknown apps from this source"*, tap **Settings**, toggle on **Allow from this source**, and go back.
-
-### Step 3: Install & Set as Default Launcher
-1. Tap **Install**, open **Minimalistic Craft Launcher**, and follow **Onboarding** for any wellbeing permissions you want active.
-2. Go to **Settings → Apps → Default apps → Home app** and pick **Minimalistic Craft Launcher**.
+1. **Download the APK**: Visit **[Latest Release (v2.4.0)](https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases/latest)** (or **[v2.4.0 Tag](https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases/tag/v2.4.0)**) and download **`Minimalistic-Craft-Launcher-v2.4.0-debug.apk`**.
+2. **Allow Unknown Apps**: Open the downloaded `.apk` from your browser or **Files** app → tap **Settings** → enable **Allow from this source**.
+3. **Install & Set Default Launcher**: Tap **Install**, launch **Minimalistic Craft Launcher**, complete any optional permissions you want enabled, then set **Settings → Apps → Default apps → Home app → Minimalistic Craft Launcher**.
 
 ---
 
 ## Build from Source
 
 ### Prerequisites
-- **JDK 17** (with Gradle Java toolchain set to 17)
+- **JDK 17** (`temurin` / OpenJDK 17)
 - **Android SDK** Platform **API 36** & Build-Tools **36.0.0**
-- **Android Studio** (Meerkat / Narwhal or newer) *or* command-line Gradle wrapper
+- **Android Studio** (Meerkat / Narwhal or newer) or `./gradlew`
 
-### 1. Clone the Repository
+### Commands
 ```bash
 git clone https://github.com/iaryansingh9/Minimalistic-Craft-Launcher.git
 cd Minimalistic-Craft-Launcher
-```
 
-### 2. Run Unit Tests & Android Lint
-```bash
+# Run all 34 unit tests & Android Lint checks
 ./gradlew testDebugUnitTest lintDebug
-```
 
-### 3. Build the Debug APK
-```bash
+# Compile Debug APK -> app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleDebug
-```
-Output APK:
-```text
-app/build/outputs/apk/debug/app-debug.apk
+
+# Verify zero INTERNET permission inside the compiled APK
+aapt2 dump permissions app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### 4. Optional ADB Grant for System-Wide Grayscale (`Monochrome Mode`)
+*Optional ADB grant for system-wide Monochrome Grayscale mode:*
 ```bash
 adb shell pm grant com.minimalistic.craftlauncher android.permission.WRITE_SECURE_SETTINGS
 ```
 
 ---
 
-## Project Architecture
-
-Built cleanly with **MVVM**, **Kotlin Coroutines**, **Jetpack Compose Material 3**, **Jetpack DataStore**, **`AppWidgetHost`**, and **local SQLite**:
+## Project Architecture (Kotlin + Jetpack Compose MVVM)
 
 ```text
 app/src/main/kotlin/com/minimalistic/craftlauncher/
-├── MainActivity.kt                               # Edge-to-edge host Activity & Intent/Home dispatcher
+├── MainActivity.kt                               # Edge-to-edge host Activity, Home intents & permission launchers
 ├── data/
-│   ├── local/
-│   │   └── NotificationDbHelper.kt               # Local SQLite database for Notification Filter inbox
-│   ├── model/
-│   │   ├── AppInfo.kt                            # Installed app metadata, install timestamps & categories
-│   │   ├── LauncherPreferences.kt                # Aurora/OLED/Custom themes, fonts, Liquid Glass & goals
-│   │   └── WellbeingModels.kt                    # ClockRingShape, FloatingBarStyle, CameraRingVisibility, Gestures
-│   └── repository/
-│       ├── AppsRepository.kt                     # App query/launch/shortcut/system settings contract
-│       ├── PackageManagerAppsRepository.kt       # Offline PackageManager + install/uninstall receiver
-│       ├── PreferencesRepository.kt              # Offline preferences persistence contract
-│       ├── DataStorePreferencesRepository.kt     # Jetpack DataStore + LocalRecordsCodec implementation
-│       ├── UsageStatsRepository.kt               # On-device UsageStats & permission status contract
-│       └── AndroidUsageStatsRepository.kt        # Local UsageStatsManager analytics & intent helpers
+│   ├── local/NotificationDbHelper.kt             # Local SQLite database for Notification Filter inbox
+│   ├── model/                                    # AppInfo, LauncherPreferences & WellbeingModels (enums/config)
+│   └── repository/                               # AppsRepository, DataStorePreferencesRepository & UsageStatsRepository
 ├── service/
-│   ├── ShortVideoDetector.kt                     # Unit-tested Shorts/Reels vs Long-Video node detector
-│   ├── WellbeingRuntimeState.kt                  # SharedPreferences-backed anti-cheat timers & daily counters
-│   ├── MindfulOverlayManager.kt                  # 4 FloatingBar styles, Camera Punch-Hole Hub & delay overlays
-│   ├── CraftAccessibilityService.kt              # Precision Mode: selected-app HUD, Shorts guard, screen lock
-│   └── CraftNotificationListenerService.kt       # Local notification interception & ongoing summary notice
+│   ├── CraftAccessibilityService.kt              # Precision Mode, Mindful Delay grace guard & Shorts blocker
+│   ├── CraftNotificationListenerService.kt       # Notification Filter & active MediaSession listener
+│   ├── MindfulOverlayManager.kt                  # CountDownTimer Mindful Delay, 4 Floating Bars & Punch-Hole Hub
+│   ├── ShortVideoDetector.kt                     # Precision Shorts/Reels vs long YouTube node detector
+│   └── WellbeingRuntimeState.kt                  # Timer, Stopwatch, Next Alarm helper & MindfulDelayCooldownTracker
 ├── ui/
-│   ├── LauncherApp.kt                            # Finger-tracking directional drawer, zero bleed-through fade
-│   ├── blocking/
-│   │   ├── BlockNowScreen.kt                     # 1h–30d detox slider & SLIDE TO BLOCK control
-│   │   ├── BlockedInterceptScreen.kt             # Pure-black "Ouch!" blocked intercept screen
-│   │   └── BlockingSchedulesScreen.kt            # Toggleable & custom M–S recurring blocking schedules
-│   ├── components/
-│   │   ├── MinimalComponents.kt                  # Glass-alpha cards, switches, pills & minimal top bars
-│   │   └── AppOptionsBottomSheet.kt              # Long-press Pin/Unpin, Block now, App Info & Uninstall
-│   ├── drawer/
-│   │   └── AppDrawerSheet.kt                     # Search+gear top bar, Classic text/List+Icons/3–5 Grid & A–Z rail
-│   ├── habits/
-│   │   └── HabitTrackerScreen.kt                 # 1–3650d Goal Tracker, 365d/24h dot matrices & accountability nudges
-│   ├── home/
-│   │   └── HomeScreen.kt                         # Center swipes, single progressive ring, Camera Hub & drag widgets
-│   ├── launcher/
-│   │   ├── LauncherUiState.kt                    # Immutable UI & sub-screen navigation state
-│   │   └── LauncherViewModel.kt                  # Theme sync, lock wallpaper, monochrome helper & navigation
-│   ├── mindful/
-│   │   ├── MindfulDelayScreen.kt                 # Selected-apps HUD styles, delay timer & per-app toggles
-│   │   └── MindfulLaunchDelayOverlay.kt          # Reusable Compose Mindful Launch Delay dialog component
-│   ├── notifications/
-│   │   └── NotificationFilterScreen.kt           # Filtered notifications inbox & per-app settings tabs
-│   ├── onboarding/
-│   │   └── OnboardingScreen.kt                   # Connected circular step indicator for 5 local permissions
-│   ├── reels/
-│   │   └── ShortVideosBlockerScreen.kt           # Master & YouTube/Instagram/Facebook/Snapchat toggles
-│   ├── screentime/
-│   │   └── ScreenTimeScreen.kt                   # Daily trends line chart, top apps & productivity gauge
-│   ├── settings/
-│   │   └── SettingsScreen.kt                     # Unified Appearance, Home/Drawer, Gestures & Developer About
-│   ├── theme/
-│   │   ├── AuroraWallpaper.kt                    # Live/static Aurora Dark & Light prism + 4K blur renderer
-│   │   ├── Color.kt                              # Aurora Dark/Light, OLED Black & Custom accent palettes
-│   │   ├── Theme.kt                              # Material 3 theming + glass CompositionLocal & monochrome mode
-│   │   └── Type.kt                               # Genuine bundled NothingDot + Sans/Mono/Condensed/Light fonts
-│   └── widgets/
-│       └── HomeWidgetsScreen.kt                  # Corner-drag free-resizable Craft cards & AppWidgetHost picker
-└── util/
-    ├── AppIconLoader.kt                          # Offline LRU-cached PackageManager icon loader
-    ├── AppWidgetHostManager.kt                   # Local Android AppWidgetHost & AppWidgetManager helper
-    ├── LauncherUtils.kt                          # Search ranking, clocks, day-remaining & block schedules
-    └── LocalRecordsCodec.kt                      # Deterministic codec for gestures, goals & widget dimensions
+│   ├── LauncherApp.kt                            # Directional drawer gestures, Search, App Lock & navigation
+│   ├── blocking/                                 # BlockNowScreen, BlockedInterceptScreen ("Ouch!"), BlockingSchedulesScreen
+│   ├── components/                               # AppLockDialog, AppOptionsBottomSheet, UnifiedSearchComponents
+│   ├── drawer/AppDrawerSheet.kt                  # Classic & Open A-Z Directory drawers + Folder support + A-Z rail
+│   ├── habits/HabitTrackerScreen.kt              # Goal Tracker dot matrix, Year countdown & streaks
+│   ├── home/HomeScreen.kt                        # Clean Empty Canvas, clocks, Punch-Hole auto-hide popup & corner triggers
+│   ├── launcher/                                 # LauncherUiState & LauncherViewModel
+│   ├── mindful/                                  # MindfulDelayScreen & Compose MindfulLaunchDelayOverlay
+│   ├── notifications/NotificationFilterScreen.kt # Filtered notification inbox & per-app filter toggles
+│   ├── onboarding/OnboardingScreen.kt            # 5-step permission setup flow
+│   ├── reels/ShortVideosBlockerScreen.kt         # Master & YouTube/Instagram/Facebook/Snapchat toggles
+│   ├── screentime/ScreenTimeScreen.kt            # Daily trends charts, usage breakdown & productivity gauge
+│   ├── settings/                                 # SettingsScreen & real-time SettingsLivePreviewCard
+│   ├── theme/                                    # AuroraWallpaper, Color, Theme (Liquid Glass) & NothingDot Type
+│   └── widgets/                                  # HomeWidgetsScreen & Swipe-Up WidgetsBottomDrawerSheet
+└── util/                                         # AppIconLoader (Force Outline), AppWidgetHostManager, LauncherUtils & LocalRecordsCodec
 ```
 
 ---
 
-## Privacy Verification
+## Author, Topics & License
 
-Verify independently that **Minimalistic Craft Launcher** makes **zero** network connections:
-1. Check [`app/src/main/AndroidManifest.xml`](app/src/main/AndroidManifest.xml) — no `android.permission.INTERNET` or `ACCESS_NETWORK_STATE`.
-2. Inspect the compiled APK directly:
-   ```bash
-   aapt2 dump permissions app/build/outputs/apk/debug/app-debug.apk
-   ```
-3. Check [`gradle/libs.versions.toml`](gradle/libs.versions.toml) — zero Firebase, analytics, ads, crash reporting, or HTTP libraries.
-
----
-
-## Author & License
-
-- **Developed by**: **Aryan Singh** ([@iaryansingh9](https://github.com/iaryansingh9))
-- **License**: Open source under the [MIT License](LICENSE).
+- **Developer**: **Aryan Singh** ([@iaryansingh9](https://github.com/iaryansingh9))
+- **License**: 100% Free & Open Source under the [MIT License](LICENSE).
+- **Keywords**: `minimalist-launcher` · `minimalistic-launcher` · `android-launcher` · `free-launcher` · `open-source-android-app` · `jetpack-compose` · `kotlin` · `digital-wellbeing` · `distraction-free` · `offline-app` · `shorts-blocker` · `focus-app`

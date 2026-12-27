@@ -12,6 +12,7 @@ import com.minimalistic.craftlauncher.data.repository.DataStorePreferencesReposi
 import com.minimalistic.craftlauncher.data.repository.PackageManagerAppsRepository
 import com.minimalistic.craftlauncher.ui.LauncherApp
 import com.minimalistic.craftlauncher.ui.launcher.LauncherViewModel
+import com.minimalistic.craftlauncher.util.AppWidgetHostManager
 
 class MainActivity : ComponentActivity() {
 
@@ -19,6 +20,7 @@ class MainActivity : ComponentActivity() {
     private val preferencesRepository by lazy { DataStorePreferencesRepository(applicationContext) }
     private val usageStatsRepository by lazy { AndroidUsageStatsRepository(applicationContext) }
     private val notificationDb by lazy { NotificationDbHelper.getInstance(applicationContext) }
+    private val widgetHostManager by lazy { AppWidgetHostManager(applicationContext) }
 
     private val viewModel: LauncherViewModel by viewModels {
         LauncherViewModel.Factory(
@@ -34,8 +36,21 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            LauncherApp(viewModel = viewModel)
+            LauncherApp(
+                viewModel = viewModel,
+                widgetHostManager = widgetHostManager,
+            )
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        widgetHostManager.startListening()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        widgetHostManager.stopListening()
     }
 
     override fun onNewIntent(intent: Intent) {

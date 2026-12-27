@@ -53,9 +53,26 @@ class MindfulOverlayManager(
     private var cameraHubExpanded: Boolean = false
     private var lastCameraState: CameraRingSnapshot? = null
     private var cameraAutoHideRunnable: Runnable? = null
+    private var cameraHubCollapseRunnable: Runnable? = null
+    private var cameraHubTickRunnable: Runnable? = null
+    private var hubMusicTv: TextView? = null
+    private var hubTimerTv: TextView? = null
+    private var hubAlarmTv: TextView? = null
+    private var hubStopwatchTv: TextView? = null
+    private var hubFooterTv: TextView? = null
 
     private var toastBannerView: View? = null
     private var countdownRunnable: Runnable? = null
+    private var delayTimer: android.os.CountDownTimer? = null
+
+    @Volatile
+    private var isDelayOverlayVisible: Boolean = false
+
+    @Volatile
+    private var activeDelayPackage: String? = null
+
+    fun isDelayOverlayShowing(): Boolean =
+        isDelayOverlayVisible && modalView?.isAttachedToWindow == true
 
     private data class CameraRingSnapshot(
         val visibility: CameraRingVisibility,
@@ -66,6 +83,11 @@ class MindfulOverlayManager(
         val progressFraction: Float,
         val batteryPercent: Int,
         val filteredNotificationsCount: Int,
+        val offsetXDp: Int,
+        val offsetYDp: Int,
+        val scale: Float,
+        val mediaSummary: String?,
+        val unifiedNotice: String?,
     )
 
     fun canShowOverlay(): Boolean = Settings.canDrawOverlays(context)
@@ -75,10 +97,19 @@ class MindfulOverlayManager(
         delaySeconds: Int,
         onComplete: () -> Unit,
         onClose: () -> Unit,
+        packageName: String = appLabel,
     ) {
         if (!canShowOverlay()) return
         mainHandler.post {
+            if (isDelayOverlayVisible &&
+                modalView?.isAttachedToWindow == true &&
+                activeDelayPackage == packageName
+            ) {
+                return@post
+            }
             dismissModalImmediate()
+            isDelayOverlayVisible = true
+            activeDelayPackage = packageName
 
             val root = FrameLayout(context).apply {
                 setBackgroundColor(Color.argb(225, 0, 0, 0))
@@ -144,22 +175,29 @@ class MindfulOverlayManager(
 
             addModalView(root)
 
-            var remaining = delaySeconds.coerceAtLeast(1)
-            val tick = object : Runnable {
-                override fun run() {
-                    if (modalView == null) return
-                    if (remaining <= 0) {
-                        dismissModalImmediate()
-                        onComplete()
-                    } else {
-                        timerLabel.text = "${remaining}s"
-                        remaining -= 1
-                        mainHandler.postDelayed(this, 1_000L)
+            delayTimer?.cancel()
+            val totalSeconds = delaySeconds.coerceAtLeast(1)
+            timerLabel.text = "${totalSeconds}s"
+            val timer = object : android.os.CountDownTimer(totalSeconds * 1_000L, 1_000L) {
+                override fun onTick(millisUntilFinished: Long) {
+                    if (modalView == null || !isDelayOverlayVisible) {
+                        cancel()
+                        return
                     }
+                    val secsLeft = ((millisUntilFinished + 500L) / 1_000L).toInt().coerceAtLeast(1)
+                    timerLabel.text = "${secsLeft}s"
+                }
+
+                override fun onFinish() {
+                    delayTimer = null
+                    if (modalView == null || !isDelayOverlayVisible) return
+                    timerLabel.text = "0s"
+                    dismissModalImmediate()
+                    onComplete()
                 }
             }
-            countdownRunnable = tick
-            mainHandler.post(tick)
+            delayTimer = timer
+            timer.start()
         }
     }
 
@@ -388,10 +426,6 @@ class MindfulOverlayManager(
         }
     }
 
-    /**
-     * Frameless top progress bar with 4 selectable non-cutout variants positioned safely below status bar:
-     * SLIM_EDGE_LINE, CORNER_PILL, SEGMENTED_BLOCKS, HORIZON_FADE.
-     */
     fun updateFloatingProgressBar(
         elapsedMs: Long,
         limitMs: Long,
@@ -739,8 +773,8 @@ class MindfulOverlayManager(
     }
 
     /**
-     * Circular ring around the front punch-hole camera cutout (NO rectangular/trapezoid notch shapes).
-     * Tapping the circle blooms an interactive info Hub; tapping again closes it cleanly.
+     * Calibrated Circular ring around front punch-hole camera cutout (X/Y/Scale aligned)
+     * plus unified Hub displaying active/recent music, filtered alerts, and timer details.
      */
     fun updateCameraHoleRing(
         visibility: CameraRingVisibility,
@@ -752,6 +786,11 @@ class MindfulOverlayManager(
         batteryPercent: Int,
         filteredNotificationsCount: Int,
         wakeOnAutoHide: Boolean = false,
+        offsetXDp: Int = 0,
+        offsetYDp: Int = 0,
+        scale: Float = 1.0f,
+        mediaSummary: String? = null,
+        unifiedNotice: String? = null,
     ) {
         if (!canShowOverlay()) return
         val resolvedAccent = if (isPureBlack) Color.WHITE else accentArgb
@@ -764,6 +803,11 @@ class MindfulOverlayManager(
             progressFraction = progressFraction.coerceIn(0f, 1f),
             batteryPercent = batteryPercent.coerceIn(0, 100),
             filteredNotificationsCount = filteredNotificationsCount.coerceAtLeast(0),
+            offsetXDp = offsetXDp,
+            offsetYDp = offsetYDp,
+            scale = scale.coerceIn(0.65f, 1.85f),
+            mediaSummary = mediaSummary,
+            unifiedNotice = unifiedNotice,
         )
         mainHandler.post {
             lastCameraState = snapshot
@@ -776,19 +820,25 @@ class MindfulOverlayManager(
                     return@post
                 }
                 CameraRingVisibility.AUTO_HIDE -> {
-                    val hasAlert = !activeLabel.isNullOrBlank() || filteredNotificationsCount > 0 || wakeOnAutoHide
+                    val hasAlert = !activeLabel.isNullOrBlank() ||
+                        !mediaSummary.isNullOrBlank() ||
+                        !unifiedNotice.isNullOrBlank() ||
+                        filteredNotificationsCount > 0 ||
+                        wakeOnAutoHide
                     if (!hasAlert && !cameraHubExpanded) {
                         removeCameraOverlaysImmediate()
                         return@post
                     }
                     ensureCameraRingAttached(snapshot)
                     if (cameraHubExpanded) {
-                        refreshCameraHubCard(snapshot)
+                        if (cameraHubView == null) {
+                            refreshCameraHubCard(snapshot)
+                        } else {
+                            updateCameraHubDynamicLabels(snapshot)
+                        }
                     } else {
                         val hideTask = Runnable {
-                            if (!cameraHubExpanded) {
-                                removeCameraOverlaysImmediate()
-                            }
+                            if (!cameraHubExpanded) removeCameraOverlaysImmediate()
                         }
                         cameraAutoHideRunnable = hideTask
                         mainHandler.postDelayed(hideTask, 4_500L)
@@ -797,7 +847,11 @@ class MindfulOverlayManager(
                 CameraRingVisibility.ALWAYS -> {
                     ensureCameraRingAttached(snapshot)
                     if (cameraHubExpanded) {
-                        refreshCameraHubCard(snapshot)
+                        if (cameraHubView == null) {
+                            refreshCameraHubCard(snapshot)
+                        } else {
+                            updateCameraHubDynamicLabels(snapshot)
+                        }
                     }
                 }
             }
@@ -815,11 +869,25 @@ class MindfulOverlayManager(
             setColor(Color.TRANSPARENT)
             setStroke(dp(2), ringColor)
         }
+        val ringSize = (dp(32) * snapshot.scale).toInt().coerceIn(dp(20), dp(64))
+        val targetX = dp(snapshot.offsetXDp)
+        val targetY = (dp(6) + dp(snapshot.offsetYDp)).coerceAtLeast(0)
+
         val existing = cameraRingView
         if (existing != null) {
             existing.background = drawable
+            (existing.layoutParams as? WindowManager.LayoutParams)?.let { lp ->
+                if (lp.width != ringSize || lp.x != targetX || lp.y != targetY) {
+                    lp.width = ringSize
+                    lp.height = ringSize
+                    lp.x = targetX
+                    lp.y = targetY
+                    runCatching { windowManager.updateViewLayout(existing, lp) }
+                }
+            }
             return
         }
+
         val ringView = View(context).apply {
             background = drawable
             contentDescription = "Camera Hole Dynamic Ring"
@@ -841,7 +909,6 @@ class MindfulOverlayManager(
                 }
             }
         }
-        val ringSize = dp(32)
         val params = WindowManager.LayoutParams(
             ringSize,
             ringSize,
@@ -851,11 +918,45 @@ class MindfulOverlayManager(
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(6)
+            x = targetX
+            y = targetY
         }
         runCatching {
             windowManager.addView(ringView, params)
             cameraRingView = ringView
+        }
+    }
+
+    private fun rescheduleCameraHubAutoHide() {
+        cameraHubCollapseRunnable?.let { mainHandler.removeCallbacks(it) }
+        val hideHub = Runnable {
+            cameraHubExpanded = false
+            removeCameraHubImmediate()
+        }
+        cameraHubCollapseRunnable = hideHub
+        mainHandler.postDelayed(hideHub, 5_500L)
+    }
+
+    private fun makeCompactActionButton(
+        label: String,
+        accent: Int,
+        onTap: () -> Unit,
+    ): TextView = TextView(context).apply {
+        text = label
+        setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        setPadding(dp(8), dp(4), dp(8), dp(4))
+        background = GradientDrawable().apply {
+            setColor(withAlpha(accent, 34))
+            cornerRadius = dp(999).toFloat()
+            setStroke(dp(1), withAlpha(accent, 140))
+        }
+        setOnClickListener {
+            onTap()
+            rescheduleCameraHubAutoHide()
+            lastCameraState?.let { st -> updateCameraHubDynamicLabels(st) }
         }
     }
 
@@ -864,11 +965,11 @@ class MindfulOverlayManager(
         val accent = snapshot.accentArgb
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(14))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             background = GradientDrawable().apply {
-                setColor(if (snapshot.isPureBlack) Color.argb(242, 0, 0, 0) else Color.argb(238, 10, 21, 29))
-                cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), withAlpha(accent, 140))
+                setColor(if (snapshot.isPureBlack) Color.argb(246, 0, 0, 0) else Color.argb(242, 10, 21, 29))
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), withAlpha(accent, 155))
             }
             setOnClickListener {
                 cameraHubExpanded = false
@@ -881,46 +982,133 @@ class MindfulOverlayManager(
             gravity = Gravity.CENTER_VERTICAL
         }
         val titleTv = TextView(context).apply {
-            text = "MINIMALIST HUB"
+            text = "PUNCH-HOLE HUB"
             setTextColor(accent)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.08f
         }
         val batteryTv = TextView(context).apply {
-            text = "BAT ${snapshot.batteryPercent}%"
+            text = "BAT ${snapshot.batteryPercent}%  •  ×"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.MONOSPACE
         }
         topRow.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         topRow.addView(batteryTv)
+        card.addView(topRow)
 
-        val sessionTv = TextView(context).apply {
-            text = if (snapshot.activeLabel != null && snapshot.remainingText != null) {
-                "${snapshot.activeLabel} · ${snapshot.remainingText} remaining"
-            } else {
-                "Focus Clear · No active app timer"
-            }
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.DEFAULT_BOLD
+        // 1. Music Row with interactive Play/Pause/Prev/Next
+        val musicRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(8), 0, dp(4))
         }
-
-        val summaryTv = TextView(context).apply {
-            val dayLeft = (LauncherUtils.dayRemainingFraction() * 100).toInt()
-            text = "Day left: $dayLeft%  •  Filtered: ${snapshot.filteredNotificationsCount}  •  Tap to close"
-            setTextColor(Color.parseColor("#B8C4C2"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        val musicTv = TextView(context).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
+        hubMusicTv = musicTv
+        val prevBtn = makeCompactActionButton("⏮", accent) {
+            WellbeingRuntimeState.dispatchMediaControlKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        }
+        val playBtn = makeCompactActionButton("▶❚❚", accent) {
+            WellbeingRuntimeState.dispatchMediaControlKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        }
+        val nextBtn = makeCompactActionButton("⏭", accent) {
+            WellbeingRuntimeState.dispatchMediaControlKey(context, android.view.KeyEvent.KEYCODE_MEDIA_NEXT)
+        }
+        musicRow.addView(musicTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        musicRow.addView(prevBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) })
+        musicRow.addView(playBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) })
+        musicRow.addView(nextBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) })
+        card.addView(musicRow)
 
-        card.addView(topRow)
-        card.addView(sessionTv)
-        card.addView(summaryTv)
+        // 2. Timer Row (App limit + Quick Punch-Hole Timer)
+        val timerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        val timerTv = TextView(context).apply {
+            setTextColor(Color.parseColor("#E6ECEB"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.MONOSPACE
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        hubTimerTv = timerTv
+        val addTimerBtn = makeCompactActionButton("+5m", accent) {
+            WellbeingRuntimeState.startOrAddPunchTimer(5)
+        }
+        val toggleTimerBtn = makeCompactActionButton("▶/❚❚", accent) {
+            WellbeingRuntimeState.togglePunchTimerPause()
+        }
+        val resetTimerBtn = makeCompactActionButton("↺", accent) {
+            WellbeingRuntimeState.resetPunchTimer()
+        }
+        timerRow.addView(timerTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        timerRow.addView(addTimerBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) })
+        timerRow.addView(toggleTimerBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) })
+        timerRow.addView(resetTimerBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) })
+        card.addView(timerRow)
+
+        // 3. Next Alarm Row
+        val alarmTv = TextView(context).apply {
+            setTextColor(accent)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(0, dp(3), 0, dp(3))
+            setOnClickListener {
+                cameraHubExpanded = false
+                removeCameraHubImmediate()
+                runCatching {
+                    val alarmIntent = android.content.Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).apply {
+                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(alarmIntent)
+                }
+            }
+        }
+        hubAlarmTv = alarmTv
+        card.addView(alarmTv)
+
+        // 4. Stopwatch Row
+        val stopwatchRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(3), 0, dp(4))
+        }
+        val stopwatchTv = TextView(context).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.MONOSPACE
+        }
+        hubStopwatchTv = stopwatchTv
+        val swToggleBtn = makeCompactActionButton("Start/Pause", accent) {
+            WellbeingRuntimeState.togglePunchStopwatch()
+        }
+        val swResetBtn = makeCompactActionButton("Reset", accent) {
+            WellbeingRuntimeState.resetPunchStopwatch()
+        }
+        stopwatchRow.addView(stopwatchTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        stopwatchRow.addView(swToggleBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) })
+        stopwatchRow.addView(swResetBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) })
+        card.addView(stopwatchRow)
+
+        val footerTv = TextView(context).apply {
+            setTextColor(Color.parseColor("#A8B4B2"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        }
+        hubFooterTv = footerTv
+        card.addView(footerTv)
+
+        updateCameraHubDynamicLabels(snapshot)
 
         val params = WindowManager.LayoutParams(
-            dp(296),
+            dp(308),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -928,15 +1116,67 @@ class MindfulOverlayManager(
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = statusBarHeightPx() + dp(10)
+            x = dp(snapshot.offsetXDp)
+            y = statusBarHeightPx() + dp(10) + dp(snapshot.offsetYDp).coerceAtLeast(0)
         }
         runCatching {
             windowManager.addView(card, params)
             cameraHubView = card
+            rescheduleCameraHubAutoHide()
+            val liveTicker = object : Runnable {
+                override fun run() {
+                    if (!cameraHubExpanded || cameraHubView == null) return
+                    lastCameraState?.let { updateCameraHubDynamicLabels(it) }
+                    mainHandler.postDelayed(this, 1_000L)
+                }
+            }
+            cameraHubTickRunnable?.let { mainHandler.removeCallbacks(it) }
+            cameraHubTickRunnable = liveTicker
+            mainHandler.postDelayed(liveTicker, 1_000L)
         }
     }
 
+    private fun updateCameraHubDynamicLabels(snapshot: CameraRingSnapshot) {
+        val activeMedia = WellbeingRuntimeState.activeMedia.value
+        val mediaLine = when {
+            activeMedia.hasMedia -> {
+                val track = activeMedia.title.ifBlank { activeMedia.appLabel }
+                if (activeMedia.isPlaying) "♪ $track" else "♪ $track (Paused)"
+            }
+            !snapshot.mediaSummary.isNullOrBlank() -> "♪ ${snapshot.mediaSummary}"
+            else -> "♪ No active media"
+        }
+        hubMusicTv?.text = mediaLine
+
+        val tools = WellbeingRuntimeState.punchTools.value
+        val quickRemainingMs = tools.effectiveTimerRemainingMs()
+        val quickTimerText = LauncherUtils.formatElapsedMmSs(quickRemainingMs)
+        hubTimerTv?.text = when {
+            snapshot.activeLabel != null && snapshot.remainingText != null ->
+                "◷ ${snapshot.activeLabel} ${snapshot.remainingText} | $quickTimerText"
+            else -> "◷ Timer: $quickTimerText"
+        }
+
+        val alarmText = WellbeingRuntimeState.readNextAlarmText(context)
+        hubAlarmTv?.text = "⏰ Alarm: $alarmText"
+
+        val swMs = tools.effectiveStopwatchElapsedMs()
+        hubStopwatchTv?.text = "⏱ ${LauncherUtils.formatElapsedMmSs(swMs)}"
+
+        val dayLeft = (LauncherUtils.dayRemainingFraction() * 100).toInt()
+        hubFooterTv?.text = "Day left $dayLeft%  •  Filtered ${snapshot.filteredNotificationsCount}  •  Auto-hides"
+    }
+
     private fun removeCameraHubImmediate() {
+        cameraHubCollapseRunnable?.let { mainHandler.removeCallbacks(it) }
+        cameraHubCollapseRunnable = null
+        cameraHubTickRunnable?.let { mainHandler.removeCallbacks(it) }
+        cameraHubTickRunnable = null
+        hubMusicTv = null
+        hubTimerTv = null
+        hubAlarmTv = null
+        hubStopwatchTv = null
+        hubFooterTv = null
         cameraHubView?.let { runCatching { windowManager.removeView(it) } }
         cameraHubView = null
     }
@@ -1006,6 +1246,10 @@ class MindfulOverlayManager(
     private fun dismissModalImmediate() {
         countdownRunnable?.let { mainHandler.removeCallbacks(it) }
         countdownRunnable = null
+        delayTimer?.cancel()
+        delayTimer = null
+        isDelayOverlayVisible = false
+        activeDelayPackage = null
         modalView?.let { view ->
             runCatching { windowManager.removeView(view) }
         }

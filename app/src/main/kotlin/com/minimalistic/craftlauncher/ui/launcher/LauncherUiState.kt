@@ -1,6 +1,11 @@
 package com.minimalistic.craftlauncher.ui.launcher
 
+import com.minimalistic.craftlauncher.data.model.ActiveMediaSnapshot
+import com.minimalistic.craftlauncher.data.model.AppFolderRecord
 import com.minimalistic.craftlauncher.data.model.AppInfo
+import com.minimalistic.craftlauncher.data.model.AppShortcutInfo
+import com.minimalistic.craftlauncher.data.model.DeviceContactMatch
+import com.minimalistic.craftlauncher.data.model.DeviceFileMatch
 import com.minimalistic.craftlauncher.data.model.FilteredNotificationItem
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.PermissionStatus
@@ -27,14 +32,21 @@ data class LauncherUiState(
     val recentlyInstalledApps: List<AppInfo> = emptyList(),
     val pinnedApps: List<AppInfo> = emptyList(),
     val pinnedPackageSet: Set<String> = emptySet(),
+    val activeFolders: List<AppFolderRecord> = emptyList(),
     val sectionIndices: Map<String, Int> = emptyMap(),
     val searchQuery: String = "",
+    val contactSearchResults: List<DeviceContactMatch> = emptyList(),
+    val fileSearchResults: List<DeviceFileMatch> = emptyList(),
+    val shortcutSearchResults: List<AppShortcutInfo> = emptyList(),
     val preferences: LauncherPreferences = LauncherPreferences(),
     val isPreferencesLoaded: Boolean = false,
     val selectedAppForMenu: AppInfo? = null,
+    val selectedAppShortcuts: List<AppShortcutInfo> = emptyList(),
+    val pendingLockedApp: AppInfo? = null,
     val mindfulPromptApp: AppInfo? = null,
     val blockedIntercept: LauncherUtils.ActiveBlockResult? = null,
     val isDrawerOpen: Boolean = false,
+    val isWidgetsDrawerOpen: Boolean = false,
     val openDrawerWithKeyboard: Boolean = false,
     val activeSubScreen: LauncherSubScreen? = null,
     val isDefaultLauncher: Boolean = false,
@@ -42,4 +54,6 @@ data class LauncherUiState(
     val permissionStatus: PermissionStatus = PermissionStatus(),
     val usageSummary: UsageAnalyticsSummary = UsageAnalyticsSummary(),
     val filteredNotifications: List<FilteredNotificationItem> = emptyList(),
+    val packageNotificationCounts: Map<String, Int> = emptyMap(),
+    val activeMedia: ActiveMediaSnapshot = ActiveMediaSnapshot(),
 )

@@ -1,26 +1,23 @@
-**Minimalistic Craft Launcher v2.3.0** introduces genuine circular-dot matrix typography (`NothingDot`), default **Aurora Dark / Aurora Light** live/static prism themes alongside **Pure Black OLED**, zero Home bleed-through behind frosted Drawer/Settings surfaces, a circular **Camera Punch-Hole Hub**, a single clean progressive clock ring across 4 closed capsule/circle shapes, selected-apps-only floating bars in 4 styles, precision **YouTube Shorts / Reels** separation (`ShortVideoDetector`), directional finger-tracking drawer slides, free-drag resizable widgets, lock screen wallpaper sync, and offline system grayscale guidance—all **100% offline** with zero `INTERNET` permissions.
+**Minimalistic Craft Launcher v2.4.0** delivers a free, 100% offline **Minimalist Android Launcher** upgrade combining an auto-hiding **Punch-Hole Mini-Popup Box** (Music controls, Countdown Timer, Next Alarm & Stopwatch), **Clean Empty Home Canvas** mode with free Clock & Favorites positioning, **Unified Local + Web + Voice + Ask Gemini Search**, built-in **Force Outline Monochrome Icons**, **Open A–Z Directory Drawer**, **App Lock (PIN & Biometric)**, real-time **Settings Live Preview**, **Auto-Hide Widget Borders**, and a rock-solid **Mindful Launch Delay** timer & grace period.
 
-### What's Fixed & New in v2.3.0
-- **Genuine `NothingDot` Font & Switchable Typography**: Bundled circular dot-matrix `nothing_dot.ttf` (`NothingDotFontFamily`) as default alongside Sans Serif, Monospace, Condensed, and Light typography with font-size scaling (`Small` to `Extra Large`).
-- **Aurora Dark / Light, Pure Black OLED & Liquid Glass Blur**:
-  - Added **Aurora Dark** (default) and **Aurora Light** wallpapers with an optional live motion toggle, keeping **Pure Black OLED** and **Custom 4K Photo + Accent Tint** presets intact.
-  - Added an adjustable **Liquid Glass Blur (`0%–100%`)** slider and cleanly faded out the Home foreground layer whenever the Drawer or Settings are open (`zero Home bleed-through`).
-- **Circular Punch-Hole Camera Hub**: Added an interactive circular punch-hole status ring (`Always`, `Auto-Hide 5s`, or `Hidden`) that expands on tap into a crisp pill card showing battery level, active mindful timer, and filtered notifications—zero rectangular notch cutouts.
-- **Single Progressive Clock Ring & Separate Spacious Dot Matrix**:
-  - Unified the clock indicator into a single clean clockwise progressive ring (**Battery %**, **24h Day Remaining**, **Day/Night Cycle**, or **Goal %**) with **4 closed ring shapes**: **Circle**, **Slim Horizontal Capsule**, **Smooth Oval**, and **Wide Stadium**.
-  - Added clean **Breathing Glow**, **Clean Orbit**, and **Static** charging effects.
-  - Separated **Goal (`1–3650d`)**, **Year (`365d`)**, and **24h Day** progress into spacious independent dot-matrix cards with accountability nudges.
-- **Directional Finger-Tracking Swipes & Dual Drawer Styles**:
-  - Center-screen swipes smoothly pull the App Drawer live from **Bottom**, **Left**, or **Right** matching your gesture setting.
-  - Moved the Settings gear cleanly beside the top Search bar, preserved **Old Classic Pure Text**, and added **List + Icons** and **3 / 4 / 5-Column Grid** layouts with an icon-size slider (`22dp–52dp`) inside **Home screen & drawer** settings.
-- **Selected-Apps-Only Floating Bar (4 Styles) & Fixed Shorts/Reels Blocker**:
-  - Scoped the Floating Progress Bar strictly to apps monitored in **Mindful Delay** with **4 styles** (`Slim Edge Line`, `Corner Pill`, `Segmented Blocks`, `Minimal Horizon Fade`) and persistent timers across Recents.
-  - Rebuilt Shorts/Reels detection (`ShortVideoDetector`) so regular long YouTube videos (even with the `Remix` button visible) and Home carousels remain unobstructed while active Shorts/Reels tabs are blocked (`"Short videos blocked by Minimalistic Craft Launcher"`).
-- **Free-Drag Resizable Widgets, Lock Screen Sync & Grayscale Assist**: Resize Home widgets freely via corner drag handles (`55%–100%` W × `72–340dp` H), sync launcher wallpapers to the Lock Screen (`SET_WALLPAPER` / `FLAG_LOCK`), and toggle Monochrome mode with optional ADB `WRITE_SECURE_SETTINGS` / Color Correction setup.
+### What's Fixed & New in v2.4.0
+- **Fixed Mindful Launch Delay Timer & Eliminated Flicker Loop**:
+  - Replaced overlay tick handling with a Main-thread `CountDownTimer` (`7s -> 6s -> ... -> 0s`) canceled cleanly before every start and on `CLOSE`.
+  - Fixed Accessibility self-focus resets and added active-overlay guards plus a 3-minute session grace period (`MindfulDelayCooldownTracker`) that ignores repeated `TYPE_WINDOW_STATE_CHANGED` / `TYPE_WINDOW_CONTENT_CHANGED` events until returning Home.
+- **Auto-Hiding Punch-Hole Hub (Music · Timer · Alarm · Stopwatch)**:
+  - Fixed the Punch-Hole popup staying pinned open—tapping the Punch-Hole camera circle pops up a compact hub with **Music playback (`⏮ / ▶❚❚ / ⏭`)**, **Timer (`+5m / ▶❚❚ / ↺`)**, **Next Alarm** (`AlarmManager`), and **Stopwatch (`Start / Stop / Reset`)**, auto-hiding back into the punch-hole after ~5 seconds.
+- **Clean Empty Home Canvas & Free Element Positioning**:
+  - Keep Home 100% empty with one-tap **Clean Empty Home Canvas** (or individual toggles for Clock, Search Bar, Fixed Music Card, Notification Banner, Favorites, Quick Chips, Bottom Pill, and Phone/Camera corners) plus X/Y sliders for Clock & Favorites placement.
+- **Unified Search Bar (Local + Web + Voice + Ask Gemini)**:
+  - Search installed apps, app shortcuts, device contacts, local files, and DuckDuckGo / Google / Startpage / Brave / Kagi from one place—plus Voice search (`RECORD_AUDIO`) and direct Ask Gemini mode with dynamic Settings gear alignment.
+- **Force Outline Icons, Folders, App Lock & Open A–Z Drawer**:
+  - Built-in white monochrome Outline Pack + algorithmic **Force Outline** transform across all 1st & 3rd-party icons; app long-press menu with Shortcuts, Favorites, Folders (*Sorted* / *Own section*, *Bottom Sheet* / *Inline*), Rename, Custom Icon override, Hide, and **PIN / Biometric App Lock**; Open A–Z Directory Drawer with animated circular letter bubble & dual-side Alphabet Rail controls.
+- **Real-Time Settings Live Preview, Universal Charging & Invisible Corner Triggers**:
+  - Live Home/Drawer preview right at the top of Settings, universal charging indicators across every clock style, Swipe-Up Widgets Drawer, auto-hiding widget resize borders, calibrated Punch-Hole **X / Y / Size** sliders, and invisible circular corner swipe zones for Phone & Camera.
 
 ### Install on Android (API 26+)
-1. Download **`Minimalistic-Craft-Launcher-v2.3.0-debug.apk`** below.
-2. Allow **Install from unknown sources** when prompted by Android.
-3. Install, set **Minimalistic Craft Launcher** as your default Home app, and verify zero network permissions anytime via `aapt2 dump permissions`.
+1. Download **`Minimalistic-Craft-Launcher-v2.4.0-debug.apk`** below.
+2. Enable **Allow from this source** if prompted for APK installation.
+3. Open **Minimalistic Craft Launcher**, set as default **Home app**, and verify zero network permissions anytime via `aapt2 dump permissions`.
 
-**Developed by Aryan Singh ([@iaryansingh9](https://github.com/iaryansingh9))**
+**Developed by Aryan Singh ([@iaryansingh9](https://github.com/iaryansingh9))** · Free & Open Source (MIT License)

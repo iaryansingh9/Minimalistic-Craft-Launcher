@@ -125,6 +125,7 @@ fun MinimalTopBar(
 fun MinimalSectionCard(
     modifier: Modifier = Modifier,
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    showBorder: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val glass = com.minimalistic.craftlauncher.ui.theme.LocalLauncherGlass.current
@@ -145,7 +146,11 @@ fun MinimalSectionCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         color = resolvedContainer,
-        border = BorderStroke(if (glass.isFrostedGlass) 0.85.dp else 1.dp, resolvedBorder),
+        border = if (showBorder) {
+            BorderStroke(if (glass.isFrostedGlass) 0.85.dp else 1.dp, resolvedBorder)
+        } else {
+            null
+        },
     ) {
         Column(
             modifier = Modifier

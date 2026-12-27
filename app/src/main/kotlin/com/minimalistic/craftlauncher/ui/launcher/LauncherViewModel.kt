@@ -1,9 +1,14 @@
 package com.minimalistic.craftlauncher.ui.launcher
 
+import android.view.KeyEvent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.minimalistic.craftlauncher.data.model.ActiveMediaSnapshot
+import com.minimalistic.craftlauncher.data.model.AppFolderRecord
+import com.minimalistic.craftlauncher.data.model.AppIconOverride
 import com.minimalistic.craftlauncher.data.model.AppInfo
+import com.minimalistic.craftlauncher.data.model.AppShortcutInfo
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
 import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
@@ -12,19 +17,32 @@ import com.minimalistic.craftlauncher.data.model.ChargingAnimationStyle
 import com.minimalistic.craftlauncher.data.model.ClockFormat
 import com.minimalistic.craftlauncher.data.model.ClockRingShape
 import com.minimalistic.craftlauncher.data.model.ClockStyle
+import com.minimalistic.craftlauncher.data.model.ClockWeightOption
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
+import com.minimalistic.craftlauncher.data.model.DeviceContactMatch
+import com.minimalistic.craftlauncher.data.model.DeviceFileMatch
 import com.minimalistic.craftlauncher.data.model.DrawerLayoutMode
+import com.minimalistic.craftlauncher.data.model.DrawerSearchPlacement
+import com.minimalistic.craftlauncher.data.model.FavoritesDisplayMode
 import com.minimalistic.craftlauncher.data.model.FilteredNotificationItem
 import com.minimalistic.craftlauncher.data.model.FloatingBarStyle
+import com.minimalistic.craftlauncher.data.model.FolderDrawerPlacement
+import com.minimalistic.craftlauncher.data.model.FolderIconStyle
+import com.minimalistic.craftlauncher.data.model.FolderOpenStyle
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
 import com.minimalistic.craftlauncher.data.model.GestureAction
 import com.minimalistic.craftlauncher.data.model.GestureActionType
 import com.minimalistic.craftlauncher.data.model.HabitEntry
 import com.minimalistic.craftlauncher.data.model.HomeRingMode
+import com.minimalistic.craftlauncher.data.model.HomeSearchPlacement
 import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
+import com.minimalistic.craftlauncher.data.model.IconPackMode
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.PermissionStatus
+import com.minimalistic.craftlauncher.data.model.QuickButtonAction
+import com.minimalistic.craftlauncher.data.model.SearchBarMode
+import com.minimalistic.craftlauncher.data.model.SearchEngine
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
 import com.minimalistic.craftlauncher.data.model.UsageAnalyticsSummary
@@ -34,8 +52,11 @@ import com.minimalistic.craftlauncher.data.repository.AppsRepository
 import com.minimalistic.craftlauncher.data.repository.PreferencesRepository
 import com.minimalistic.craftlauncher.data.repository.UsageStatsRepository
 import com.minimalistic.craftlauncher.service.WellbeingRuntimeState
+import com.minimalistic.craftlauncher.ui.components.AppLockSecurity
 import com.minimalistic.craftlauncher.util.LauncherUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,10 +82,16 @@ class LauncherViewModel(
 
     private val installedApps = MutableStateFlow<List<AppInfo>>(emptyList())
     private val searchQuery = MutableStateFlow("")
+    private val contactResults = MutableStateFlow<List<DeviceContactMatch>>(emptyList())
+    private val fileResults = MutableStateFlow<List<DeviceFileMatch>>(emptyList())
+    private val shortcutResults = MutableStateFlow<List<AppShortcutInfo>>(emptyList())
     private val selectedAppForMenu = MutableStateFlow<AppInfo?>(null)
+    private val selectedAppShortcuts = MutableStateFlow<List<AppShortcutInfo>>(emptyList())
+    private val pendingLockedApp = MutableStateFlow<AppInfo?>(null)
     private val mindfulPromptApp = MutableStateFlow<AppInfo?>(null)
     private val blockedIntercept = MutableStateFlow<LauncherUtils.ActiveBlockResult?>(null)
     private val isDrawerOpen = MutableStateFlow(false)
+    private val isWidgetsDrawerOpen = MutableStateFlow(false)
     private val openDrawerWithKeyboard = MutableStateFlow(false)
     private val activeSubScreen = MutableStateFlow<LauncherSubScreen?>(null)
     private val isDefaultLauncher = MutableStateFlow(appsRepository.isDefaultLauncher())
@@ -76,6 +103,7 @@ class LauncherViewModel(
     private val usageSummary = MutableStateFlow(UsageAnalyticsSummary())
 
     private var initialOnboardingChecked = false
+    private var unifiedSearchJob: Job? = null
 
     private val _events = MutableSharedFlow<LauncherEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<LauncherEvent> = _events.asSharedFlow()
@@ -90,69 +118,166 @@ class LauncherViewModel(
         }
     }
 
-    val uiState: StateFlow<LauncherUiState> = combine(
+    private data class CoreUiTuple(
+        val apps: List<AppInfo>,
+        val prefs: LauncherPreferences,
+        val query: String,
+        val menuApp: AppInfo?,
+        val menuShortcuts: List<AppShortcutInfo>,
+        val lockedApp: AppInfo?,
+        val mindfulApp: AppInfo?,
+        val blockResult: LauncherUtils.ActiveBlockResult?,
+    )
+
+    private data class NavStatusTuple(
+        val drawerOpen: Boolean,
+        val widgetsDrawerOpen: Boolean,
+        val drawerKeyboard: Boolean,
+        val subScreen: LauncherSubScreen?,
+        val isDefault: Boolean,
+        val loading: Boolean,
+        val prefsLoaded: Boolean,
+        val perms: PermissionStatus,
+    )
+
+    private data class SearchExtrasTuple(
+        val contacts: List<DeviceContactMatch>,
+        val files: List<DeviceFileMatch>,
+        val shortcuts: List<AppShortcutInfo>,
+        val usage: UsageAnalyticsSummary,
+        val notifs: List<FilteredNotificationItem>,
+        val badgeCounts: Map<String, Int>,
+        val media: ActiveMediaSnapshot,
+    )
+
+    private val coreFlow = combine(
         installedApps,
         preferencesStream,
         searchQuery,
         selectedAppForMenu,
+        selectedAppShortcuts,
+        pendingLockedApp,
         mindfulPromptApp,
         blockedIntercept,
+    ) { vals ->
+        @Suppress("UNCHECKED_CAST")
+        CoreUiTuple(
+            apps = vals[0] as List<AppInfo>,
+            prefs = vals[1] as LauncherPreferences,
+            query = vals[2] as String,
+            menuApp = vals[3] as AppInfo?,
+            menuShortcuts = vals[4] as List<AppShortcutInfo>,
+            lockedApp = vals[5] as AppInfo?,
+            mindfulApp = vals[6] as AppInfo?,
+            blockResult = vals[7] as LauncherUtils.ActiveBlockResult?,
+        )
+    }
+
+    private val navFlow = combine(
         isDrawerOpen,
+        isWidgetsDrawerOpen,
         openDrawerWithKeyboard,
         activeSubScreen,
         isDefaultLauncher,
         isLoading,
         isPreferencesLoaded,
         permissionStatus,
+    ) { vals ->
+        NavStatusTuple(
+            drawerOpen = vals[0] as Boolean,
+            widgetsDrawerOpen = vals[1] as Boolean,
+            drawerKeyboard = vals[2] as Boolean,
+            subScreen = vals[3] as LauncherSubScreen?,
+            isDefault = vals[4] as Boolean,
+            loading = vals[5] as Boolean,
+            prefsLoaded = vals[6] as Boolean,
+            perms = vals[7] as PermissionStatus,
+        )
+    }
+
+    private val extrasFlow = combine(
+        contactResults,
+        fileResults,
+        shortcutResults,
         usageSummary,
         filteredNotificationsFlow,
-    ) { values ->
+        WellbeingRuntimeState.packageNotificationCounts,
+        WellbeingRuntimeState.activeMedia,
+    ) { vals ->
         @Suppress("UNCHECKED_CAST")
-        val apps = values[0] as List<AppInfo>
-        val prefs = values[1] as LauncherPreferences
-        val query = values[2] as String
-        val menuApp = values[3] as AppInfo?
-        val mindfulApp = values[4] as AppInfo?
-        val blockResult = values[5] as LauncherUtils.ActiveBlockResult?
-        val drawerOpen = values[6] as Boolean
-        val drawerKeyboard = values[7] as Boolean
-        val subScreen = values[8] as LauncherSubScreen?
-        val isDefault = values[9] as Boolean
-        val loading = values[10] as Boolean
-        val prefsLoaded = values[11] as Boolean
-        val perms = values[12] as PermissionStatus
-        val usage = values[13] as UsageAnalyticsSummary
-        @Suppress("UNCHECKED_CAST")
-        val notifs = values[14] as List<FilteredNotificationItem>
+        SearchExtrasTuple(
+            contacts = vals[0] as List<DeviceContactMatch>,
+            files = vals[1] as List<DeviceFileMatch>,
+            shortcuts = vals[2] as List<AppShortcutInfo>,
+            usage = vals[3] as UsageAnalyticsSummary,
+            notifs = vals[4] as List<FilteredNotificationItem>,
+            badgeCounts = vals[5] as Map<String, Int>,
+            media = vals[6] as ActiveMediaSnapshot,
+        )
+    }
 
-        val visibleDrawerApps = apps.filterNot { it.packageName in prefs.hiddenPackages }
-        val filtered = LauncherUtils.filterApps(visibleDrawerApps, query)
+    val uiState: StateFlow<LauncherUiState> = combine(coreFlow, navFlow, extrasFlow) { core, nav, ext ->
+        val rawApps = core.apps
+        val prefs = core.prefs
+
+        // Apply custom local renames cleanly while preserving original labels for restore
+        val displayApps = if (prefs.renamedApps.isEmpty()) {
+            rawApps
+        } else {
+            rawApps.map { app ->
+                val custom = prefs.renamedApps[app.packageName]
+                if (custom.isNullOrBlank()) {
+                    app
+                } else {
+                    app.copy(label = custom, originalLabel = app.originalLabel)
+                }
+            }.sortedWith(
+                compareBy<AppInfo> { it.label.lowercase() }
+                    .thenBy { it.label }
+                    .thenBy { it.packageName },
+            )
+        }
+
+        val visibleDrawerApps = displayApps.filter { app ->
+            app.packageName !in prefs.hiddenPackages &&
+                (!prefs.hideLockedAppsInDrawer || app.packageName !in prefs.lockedPackages)
+        }
+        val filtered = LauncherUtils.filterApps(visibleDrawerApps, core.query)
         val recent = LauncherUtils.getRecentlyInstalledApps(visibleDrawerApps)
-        val pinned = LauncherUtils.resolvePinnedApps(apps, prefs.pinnedPackages)
+        val pinned = LauncherUtils.resolvePinnedApps(displayApps, prefs.pinnedPackages)
         val sectionIndices = LauncherUtils.buildSectionIndices(filtered)
 
         LauncherUiState(
-            installedApps = apps,
+            installedApps = displayApps,
             visibleDrawerApps = visibleDrawerApps,
             filteredApps = filtered,
             recentlyInstalledApps = recent,
             pinnedApps = pinned,
             pinnedPackageSet = prefs.pinnedPackages.toSet(),
+            activeFolders = prefs.appFolders,
             sectionIndices = sectionIndices,
-            searchQuery = query,
+            searchQuery = core.query,
+            contactSearchResults = ext.contacts,
+            fileSearchResults = ext.files,
+            shortcutSearchResults = ext.shortcuts,
             preferences = prefs,
-            isPreferencesLoaded = prefsLoaded,
-            selectedAppForMenu = menuApp,
-            mindfulPromptApp = mindfulApp,
-            blockedIntercept = blockResult,
-            isDrawerOpen = drawerOpen,
-            openDrawerWithKeyboard = drawerKeyboard,
-            activeSubScreen = subScreen,
-            isDefaultLauncher = isDefault,
-            isLoading = loading,
-            permissionStatus = perms,
-            usageSummary = usage,
-            filteredNotifications = notifs,
+            isPreferencesLoaded = nav.prefsLoaded,
+            selectedAppForMenu = core.menuApp,
+            selectedAppShortcuts = core.menuShortcuts,
+            pendingLockedApp = core.lockedApp,
+            mindfulPromptApp = core.mindfulApp,
+            blockedIntercept = core.blockResult,
+            isDrawerOpen = nav.drawerOpen,
+            isWidgetsDrawerOpen = nav.widgetsDrawerOpen,
+            openDrawerWithKeyboard = nav.drawerKeyboard,
+            activeSubScreen = nav.subScreen,
+            isDefaultLauncher = nav.isDefault,
+            isLoading = nav.loading,
+            permissionStatus = nav.perms,
+            usageSummary = ext.usage,
+            filteredNotifications = ext.notifs,
+            packageNotificationCounts = ext.badgeCounts,
+            activeMedia = ext.media,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -170,7 +295,7 @@ class LauncherViewModel(
         }
     }
 
-    fun refreshInstalledApps() {
+    fun refreshInstalledApps(showFeedback: Boolean = false) {
         viewModelScope.launch {
             val apps = appsRepository.getInstalledApps()
             installedApps.value = apps
@@ -181,6 +306,9 @@ class LauncherViewModel(
             }
             preferencesRepository.pruneExpiredBlocks(System.currentTimeMillis())
             refreshUsageAnalytics(apps)
+            if (showFeedback) {
+                _events.tryEmit(LauncherEvent.ShowMessage("Refreshed ${apps.size} installed apps"))
+            }
         }
     }
 
@@ -204,13 +332,44 @@ class LauncherViewModel(
 
     fun onSearchQueryChange(query: String) {
         searchQuery.value = query
+        runUnifiedSearch(query)
     }
 
     fun clearSearch() {
         searchQuery.value = ""
+        unifiedSearchJob?.cancel()
+        contactResults.value = emptyList()
+        fileResults.value = emptyList()
+        shortcutResults.value = emptyList()
+    }
+
+    private fun runUnifiedSearch(rawQuery: String) {
+        unifiedSearchJob?.cancel()
+        val q = rawQuery.trim()
+        val prefs = uiState.value.preferences
+        if (q.length < 2 || prefs.searchBarMode != SearchBarMode.UNIFIED_SEARCH) {
+            contactResults.value = emptyList()
+            fileResults.value = emptyList()
+            shortcutResults.value = emptyList()
+            return
+        }
+        unifiedSearchJob = viewModelScope.launch {
+            delay(90L)
+            val contacts = if (prefs.searchContactsEnabled) appsRepository.searchContacts(q) else emptyList()
+            val files = if (prefs.searchFilesEnabled) appsRepository.searchLocalFiles(q) else emptyList()
+            val shortcuts = if (prefs.searchShortcutsEnabled) {
+                appsRepository.searchAppShortcuts(q, uiState.value.installedApps)
+            } else {
+                emptyList()
+            }
+            contactResults.value = contacts
+            fileResults.value = files
+            shortcutResults.value = shortcuts
+        }
     }
 
     fun openDrawer(focusSearch: Boolean = false) {
+        isWidgetsDrawerOpen.value = false
         openDrawerWithKeyboard.value = focusSearch || uiState.value.preferences.autoFocusSearch
         isDrawerOpen.value = true
     }
@@ -218,15 +377,27 @@ class LauncherViewModel(
     fun closeDrawer() {
         isDrawerOpen.value = false
         openDrawerWithKeyboard.value = false
-        searchQuery.value = ""
+        clearSearch()
     }
 
     fun setDrawerOpenState(open: Boolean) {
         isDrawerOpen.value = open
         if (!open) {
             openDrawerWithKeyboard.value = false
-            searchQuery.value = ""
+            clearSearch()
         }
+    }
+
+    fun openWidgetsDrawer(focusSearch: Boolean = false) {
+        isDrawerOpen.value = false
+        openDrawerWithKeyboard.value = focusSearch
+        isWidgetsDrawerOpen.value = true
+    }
+
+    fun closeWidgetsDrawer() {
+        isWidgetsDrawerOpen.value = false
+        openDrawerWithKeyboard.value = false
+        clearSearch()
     }
 
     private val subScreenBackStack = ArrayDeque<LauncherSubScreen>()
@@ -266,9 +437,7 @@ class LauncherViewModel(
         }
     }
 
-    fun openSettings() {
-        openSubScreen(LauncherSubScreen.SETTINGS)
-    }
+    fun openSettings() = openSubScreen(LauncherSubScreen.SETTINGS)
 
     fun closeSettings() {
         subScreenBackStack.clear()
@@ -285,21 +454,29 @@ class LauncherViewModel(
 
     fun onHomeButtonPressed() {
         selectedAppForMenu.value = null
+        pendingLockedApp.value = null
         mindfulPromptApp.value = null
         blockedIntercept.value = null
         subScreenBackStack.clear()
         activeSubScreen.value = null
         isDrawerOpen.value = false
+        isWidgetsDrawerOpen.value = false
         openDrawerWithKeyboard.value = false
-        searchQuery.value = ""
+        clearSearch()
     }
 
     fun openAppOptions(app: AppInfo) {
         selectedAppForMenu.value = app
+        viewModelScope.launch {
+            selectedAppShortcuts.value = withContext(Dispatchers.IO) {
+                appsRepository.getShortcutsForPackage(app.packageName)
+            }
+        }
     }
 
     fun dismissAppOptions() {
         selectedAppForMenu.value = null
+        selectedAppShortcuts.value = emptyList()
     }
 
     fun launchApp(app: AppInfo) {
@@ -315,7 +492,37 @@ class LauncherViewModel(
             return
         }
 
-        // 2. Check Mindful Launch Delay if enabled & monitored
+        // 2. Check App Lock / Private Space
+        if (app.packageName in prefs.lockedPackages) {
+            pendingLockedApp.value = app
+            return
+        }
+
+        continueAppLaunchAfterLock(app)
+    }
+
+    fun verifyAppLockPin(pin: String): Boolean {
+        val app = pendingLockedApp.value ?: return false
+        val ok = AppLockSecurity.verifyPin(pin, uiState.value.preferences.appLockPinHash)
+        if (ok) {
+            pendingLockedApp.value = null
+            continueAppLaunchAfterLock(app)
+        }
+        return ok
+    }
+
+    fun onAppLockBiometricSuccess() {
+        val app = pendingLockedApp.value ?: return
+        pendingLockedApp.value = null
+        continueAppLaunchAfterLock(app)
+    }
+
+    fun dismissAppLockPrompt() {
+        pendingLockedApp.value = null
+    }
+
+    private fun continueAppLaunchAfterLock(app: AppInfo) {
+        val prefs = uiState.value.preferences
         if (prefs.mindfulLaunchDelayEnabled &&
             app.packageName in prefs.mindfulMonitoredPackages &&
             !WellbeingRuntimeState.isTemporarilyApproved(app.packageName)
@@ -323,7 +530,6 @@ class LauncherViewModel(
             mindfulPromptApp.value = app
             return
         }
-
         launchAppDirectly(app)
     }
 
@@ -340,7 +546,7 @@ class LauncherViewModel(
     fun cancelMindfulDelay() {
         mindfulPromptApp.value = null
         isDrawerOpen.value = false
-        searchQuery.value = ""
+        clearSearch()
     }
 
     fun dismissBlockedIntercept() {
@@ -350,10 +556,11 @@ class LauncherViewModel(
     private fun launchAppDirectly(app: AppInfo) {
         val launched = appsRepository.launchApp(app)
         if (launched) {
-            if (isDrawerOpen.value) {
+            if (isDrawerOpen.value || isWidgetsDrawerOpen.value) {
                 isDrawerOpen.value = false
+                isWidgetsDrawerOpen.value = false
                 openDrawerWithKeyboard.value = false
-                searchQuery.value = ""
+                clearSearch()
             }
         } else {
             _events.tryEmit(LauncherEvent.ShowMessage("Unable to open ${app.label}"))
@@ -361,21 +568,89 @@ class LauncherViewModel(
     }
 
     fun launchTopSearchMatch() {
-        val topMatch = uiState.value.filteredApps.firstOrNull() ?: return
-        launchApp(topMatch)
+        val topApp = uiState.value.filteredApps.firstOrNull()
+        if (topApp != null) {
+            launchApp(topApp)
+            return
+        }
+        val query = uiState.value.searchQuery.trim()
+        if (query.isNotEmpty() && uiState.value.preferences.searchWebEnabled) {
+            launchWebSearch(query)
+        }
+    }
+
+    fun launchShortcut(shortcut: AppShortcutInfo) {
+        dismissAppOptions()
+        if (!appsRepository.launchAppShortcut(shortcut.packageName, shortcut.id)) {
+            appsRepository.launchPackage(shortcut.packageName)
+        }
+    }
+
+    fun launchWebSearch(query: String) {
+        val engine = uiState.value.preferences.searchEngine
+        if (!appsRepository.openWebSearch(query, engine)) {
+            _events.tryEmit(LauncherEvent.ShowMessage("No browser found for ${engine.label} search"))
+        }
+    }
+
+    fun openGeminiAssistant(initialPrompt: String? = null) {
+        if (!appsRepository.openGeminiAssistant(initialPrompt)) {
+            _events.tryEmit(LauncherEvent.ShowMessage("Gemini / Assistant app not found"))
+        }
+    }
+
+    fun openContact(contact: DeviceContactMatch) {
+        if (!appsRepository.openContact(contact.lookupUri)) {
+            _events.tryEmit(LauncherEvent.ShowMessage("Unable to open ${contact.displayName}"))
+        }
+    }
+
+    fun openLocalFile(file: DeviceFileMatch) {
+        if (!appsRepository.openLocalFile(file.contentUri, file.mimeType)) {
+            _events.tryEmit(LauncherEvent.ShowMessage("No app available to open ${file.displayName}"))
+        }
+    }
+
+    fun requestVoiceSearch() {
+        _events.tryEmit(LauncherEvent.LaunchVoiceSearch)
+    }
+
+    fun onVoiceSearchRecognized(spokenText: String) {
+        val cleaned = spokenText.trim()
+        if (cleaned.isEmpty()) return
+        onSearchQueryChange(cleaned)
+        if (!isDrawerOpen.value && !isWidgetsDrawerOpen.value &&
+            uiState.value.preferences.homeSearchPlacement != HomeSearchPlacement.BELOW_CLOCK &&
+            uiState.value.preferences.homeSearchPlacement != HomeSearchPlacement.BOTTOM_REPLACE_APPS
+        ) {
+            openDrawer(focusSearch = false)
+        }
+    }
+
+    fun toggleMediaPlayPause() { appsRepository.dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
+    fun skipMediaNext() { appsRepository.dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }
+    fun skipMediaPrevious() { appsRepository.dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
+
+    fun onQuickButtonClick() {
+        when (uiState.value.preferences.quickButtonAction) {
+            QuickButtonAction.DRAWER -> openDrawer(focusSearch = false)
+            QuickButtonAction.WIDGETS_DRAWER -> openWidgetsDrawer(focusSearch = true)
+            QuickButtonAction.VOICE_SEARCH -> requestVoiceSearch()
+            QuickButtonAction.ASK_GEMINI -> openGeminiAssistant()
+            QuickButtonAction.NOTIFICATIONS -> executeGestureAction(GestureAction.expandNotifications())
+            QuickButtonAction.NONE -> Unit
+        }
     }
 
     fun onSwipeUpGesture() = executeGestureAction(uiState.value.preferences.swipeUpGesture)
-
     fun onSwipeDownGesture() = executeGestureAction(uiState.value.preferences.swipeDownGesture)
-
     fun onSwipeLeftGesture() = executeGestureAction(uiState.value.preferences.swipeLeftGesture)
-
     fun onSwipeRightGesture() = executeGestureAction(uiState.value.preferences.swipeRightGesture)
 
     private fun executeGestureAction(action: GestureAction) {
         when (action.type) {
             GestureActionType.OPEN_DRAWER -> openDrawer(focusSearch = false)
+            GestureActionType.OPEN_WIDGETS_DRAWER -> openWidgetsDrawer(focusSearch = true)
             GestureActionType.OPEN_SEARCH -> openDrawer(focusSearch = true)
             GestureActionType.OPEN_WIDGETS -> openSubScreen(LauncherSubScreen.WIDGETS_MANAGER)
             GestureActionType.EXPAND_NOTIFICATIONS -> {
@@ -384,6 +659,8 @@ class LauncherViewModel(
                 }
             }
             GestureActionType.COMPLETE_HABIT -> completePrimaryHabitToday()
+            GestureActionType.VOICE_SEARCH -> requestVoiceSearch()
+            GestureActionType.OPEN_GEMINI -> openGeminiAssistant()
             GestureActionType.LAUNCH_APP -> {
                 val pkg = action.packageName.orEmpty()
                 val target = uiState.value.installedApps.firstOrNull { it.packageName == pkg }
@@ -465,14 +742,14 @@ class LauncherViewModel(
             selectedAppForMenu.value = null
             _events.tryEmit(
                 LauncherEvent.ShowMessage(
-                    if (wasPinned) {
-                        "Removed ${app.label} from Home"
-                    } else {
-                        "Pinned ${app.label} to Home"
-                    },
+                    if (wasPinned) "Removed ${app.label} from Home" else "Pinned ${app.label} to Home",
                 ),
             )
         }
+    }
+
+    fun reorderPinnedPackages(orderedPackages: List<String>) = viewModelScope.launch {
+        preferencesRepository.setPinnedPackagesOrder(orderedPackages)
     }
 
     fun toggleHiddenApp(packageName: String) {
@@ -481,15 +758,87 @@ class LauncherViewModel(
         }
     }
 
+    fun setAppRename(packageName: String, customName: String?) = viewModelScope.launch {
+        preferencesRepository.setAppRename(packageName, customName)
+        dismissAppOptions()
+    }
+
+    fun setAppIconOverride(packageName: String, override: AppIconOverride) = viewModelScope.launch {
+        preferencesRepository.setAppIconOverride(packageName, override)
+        dismissAppOptions()
+    }
+
+    fun addOrToggleAppInFolder(
+        packageName: String,
+        folderId: String?,
+        newFolderName: String?,
+    ) = viewModelScope.launch {
+        val current = uiState.value.preferences.appFolders
+        if (!newFolderName.isNullOrBlank()) {
+            val id = "folder_${System.currentTimeMillis()}"
+            preferencesRepository.upsertFolder(
+                AppFolderRecord(id = id, name = newFolderName.trim(), packageNames = listOf(packageName)),
+            )
+            _events.tryEmit(LauncherEvent.ShowMessage("Added to folder \"$newFolderName\""))
+        } else if (!folderId.isNullOrBlank()) {
+            val target = current.firstOrNull { it.id == folderId } ?: return@launch
+            val updatedPkgs = if (packageName in target.packageNames) {
+                target.packageNames.filterNot { it == packageName }
+            } else {
+                target.packageNames + packageName
+            }
+            preferencesRepository.upsertFolder(target.copy(packageNames = updatedPkgs))
+            _events.tryEmit(LauncherEvent.ShowMessage("Updated folder ${target.name}"))
+        }
+        dismissAppOptions()
+    }
+
+    fun upsertFolder(folder: AppFolderRecord) = viewModelScope.launch {
+        preferencesRepository.upsertFolder(folder)
+    }
+
+    fun deleteFolder(folderId: String) = viewModelScope.launch {
+        preferencesRepository.deleteFolder(folderId)
+    }
+
+    fun toggleLockedApp(packageName: String) = viewModelScope.launch {
+        val wasLocked = packageName in uiState.value.preferences.lockedPackages
+        preferencesRepository.toggleLockedApp(packageName)
+        dismissAppOptions()
+        _events.tryEmit(
+            LauncherEvent.ShowMessage(
+                if (wasLocked) "Removed app from Private Space Lock" else "Protected with App Lock",
+            ),
+        )
+    }
+
+    fun setAppLockPin(rawPin: String) = viewModelScope.launch {
+        preferencesRepository.setAppLockPinHash(AppLockSecurity.hashPin(rawPin))
+        _events.tryEmit(LauncherEvent.ShowMessage("App Lock PIN updated"))
+    }
+
+    fun clearAppLockPin() = viewModelScope.launch {
+        preferencesRepository.setAppLockPinHash("")
+        _events.tryEmit(LauncherEvent.ShowMessage("App Lock PIN cleared"))
+    }
+
+    fun setUseBiometricAppLock(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.setUseBiometricAppLock(enabled)
+    }
+
+    fun setHideLockedAppsInDrawer(hide: Boolean) = viewModelScope.launch {
+        preferencesRepository.setHideLockedAppsInDrawer(hide)
+    }
+
     fun openAppInfo(app: AppInfo) {
-        selectedAppForMenu.value = null
+        dismissAppOptions()
         if (!appsRepository.openAppInfo(app.packageName)) {
             _events.tryEmit(LauncherEvent.ShowMessage("App info unavailable"))
         }
     }
 
     fun requestUninstall(app: AppInfo) {
-        selectedAppForMenu.value = null
+        dismissAppOptions()
         if (!app.canUninstall) {
             _events.tryEmit(LauncherEvent.ShowMessage("${app.label} is a pre-installed system app"))
             return
@@ -499,7 +848,7 @@ class LauncherViewModel(
         }
     }
 
-    // Display, Home & Gesture Preferences
+    // Appearance, Clock, Search, Folders, Alphabet Rail & Punch-Hole Setters
     fun setGridColumns(columns: Int) = viewModelScope.launch { preferencesRepository.setGridColumns(columns) }
     fun setDrawerLayoutMode(mode: DrawerLayoutMode) = viewModelScope.launch { preferencesRepository.setDrawerLayoutMode(mode) }
     fun setDrawerIconSizeDp(sizeDp: Int) = viewModelScope.launch { preferencesRepository.setDrawerIconSizeDp(sizeDp) }
@@ -509,6 +858,9 @@ class LauncherViewModel(
     fun setWallpaperPreset(preset: WallpaperPreset) = viewModelScope.launch { preferencesRepository.setWallpaperPreset(preset) }
     fun setLiveWallpaperEnabled(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setLiveWallpaperEnabled(enabled) }
     fun setGlassBlurIntensity(intensity: Float) = viewModelScope.launch { preferencesRepository.setGlassBlurIntensity(intensity) }
+    fun setDimWallpaperAmount(dim: Float) = viewModelScope.launch { preferencesRepository.setDimWallpaperAmount(dim) }
+    fun setHideStatusBarOnHome(hide: Boolean) = viewModelScope.launch { preferencesRepository.setHideStatusBarOnHome(hide) }
+    fun setHideNavBarOnHome(hide: Boolean) = viewModelScope.launch { preferencesRepository.setHideNavBarOnHome(hide) }
     fun setCustomThemeColors(bgColorArgb: Long, accentColorArgb: Long) = viewModelScope.launch {
         preferencesRepository.setCustomThemeColors(bgColorArgb, accentColorArgb)
     }
@@ -536,11 +888,26 @@ class LauncherViewModel(
     }
     fun hasWriteSecureSettingsPermission(): Boolean = appsRepository.hasWriteSecureSettingsPermission()
     fun setShowDrawerAppIcons(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowDrawerAppIcons(show) }
+    fun setIconPackMode(mode: IconPackMode) = viewModelScope.launch { preferencesRepository.setIconPackMode(mode) }
+    fun setForceOutlineIcons(force: Boolean) = viewModelScope.launch { preferencesRepository.setForceOutlineIcons(force) }
+    fun setFolderPlacement(placement: FolderDrawerPlacement) = viewModelScope.launch { preferencesRepository.setFolderPlacement(placement) }
+    fun setFolderIconStyle(style: FolderIconStyle) = viewModelScope.launch { preferencesRepository.setFolderIconStyle(style) }
+    fun setFolderOpenStyle(style: FolderOpenStyle) = viewModelScope.launch { preferencesRepository.setFolderOpenStyle(style) }
+
     fun setFontSizeScale(scale: FontSizeScale) = viewModelScope.launch { preferencesRepository.setFontSizeScale(scale) }
     fun setFontFamily(fontFamily: FontFamilyOption) = viewModelScope.launch { preferencesRepository.setFontFamily(fontFamily) }
+    fun setHomeFontSizeMultiplier(multiplier: Float) = viewModelScope.launch { preferencesRepository.setHomeFontSizeMultiplier(multiplier) }
+    fun setDrawerFontSizeMultiplier(multiplier: Float) = viewModelScope.launch { preferencesRepository.setDrawerFontSizeMultiplier(multiplier) }
     fun setClockFormat(clockFormat: ClockFormat) = viewModelScope.launch { preferencesRepository.setClockFormat(clockFormat) }
     fun setClockStyle(clockStyle: ClockStyle) = viewModelScope.launch { preferencesRepository.setClockStyle(clockStyle) }
     fun setClockRingShape(shape: ClockRingShape) = viewModelScope.launch { preferencesRepository.setClockRingShape(shape) }
+    fun setClockWeight(weight: ClockWeightOption) = viewModelScope.launch { preferencesRepository.setClockWeight(weight) }
+    fun setClockFontFamily(fontFamily: FontFamilyOption?) = viewModelScope.launch { preferencesRepository.setClockFontFamily(fontFamily) }
+    fun setClockHidden(hidden: Boolean) = viewModelScope.launch { preferencesRepository.setClockHidden(hidden) }
+    fun setClockPosition(offsetXFraction: Float, offsetYFraction: Float) = viewModelScope.launch {
+        preferencesRepository.setClockPosition(offsetXFraction, offsetYFraction)
+    }
+
     fun setHomeRingMode(mode: HomeRingMode) = viewModelScope.launch { preferencesRepository.setHomeRingMode(mode) }
     fun setShowBatteryRing(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowBatteryRing(show) }
     fun setShowDayRemainingRing(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowDayRemainingRing(show) }
@@ -574,6 +941,62 @@ class LauncherViewModel(
             ),
         )
     }
+
+    fun setSearchBarMode(mode: SearchBarMode) = viewModelScope.launch { preferencesRepository.setSearchBarMode(mode) }
+    fun setSearchEngine(engine: SearchEngine) = viewModelScope.launch { preferencesRepository.setSearchEngine(engine) }
+    fun setHomeSearchPlacement(placement: HomeSearchPlacement) = viewModelScope.launch { preferencesRepository.setHomeSearchPlacement(placement) }
+    fun setDrawerSearchPlacement(placement: DrawerSearchPlacement) = viewModelScope.launch { preferencesRepository.setDrawerSearchPlacement(placement) }
+    fun setSearchContactsEnabled(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setSearchContactsEnabled(enabled) }
+    fun setSearchFilesEnabled(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setSearchFilesEnabled(enabled) }
+    fun setSearchShortcutsEnabled(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setSearchShortcutsEnabled(enabled) }
+    fun setSearchWebEnabled(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setSearchWebEnabled(enabled) }
+
+    fun setShowHomeFavorites(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowHomeFavorites(show) }
+    fun setFavoritesDisplayMode(mode: FavoritesDisplayMode) = viewModelScope.launch { preferencesRepository.setFavoritesDisplayMode(mode) }
+    fun setFavoritesPosition(offsetXFraction: Float, offsetYFraction: Float) = viewModelScope.launch {
+        preferencesRepository.setFavoritesPosition(offsetXFraction, offsetYFraction)
+    }
+    fun setShowMediaWidgetOnHome(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowMediaWidgetOnHome(show) }
+    fun setShowHomeNotificationBanner(show: Boolean) = viewModelScope.launch {
+        preferencesRepository.setShowHomeNotificationBanner(show)
+    }
+    fun setShowQuickChipsOnHome(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowQuickChipsOnHome(show) }
+
+    fun applyCleanEmptyHomePreset(emptyCanvas: Boolean) = viewModelScope.launch {
+        if (emptyCanvas) {
+            preferencesRepository.setSearchBarMode(SearchBarMode.OFF)
+            preferencesRepository.setShowMediaWidgetOnHome(false)
+            preferencesRepository.setShowHomeNotificationBanner(false)
+            preferencesRepository.setShowQuickChipsOnHome(false)
+            preferencesRepository.setShowCalendarStripOnHome(false)
+            preferencesRepository.setShowHomeFavorites(false)
+            preferencesRepository.setShowHomeWidgets(false)
+            preferencesRepository.setQuickButtonAction(QuickButtonAction.NONE)
+            preferencesRepository.setPhoneShortcutPackage(LauncherPreferences.SHORTCUT_DISABLED)
+            preferencesRepository.setCameraShortcutPackage(LauncherPreferences.SHORTCUT_DISABLED)
+            preferencesRepository.setClockHidden(true)
+            preferencesRepository.setUnifyDetailsIntoPunchHoleWhenBarOff(true)
+            _events.tryEmit(LauncherEvent.ShowMessage("Blank Home canvas enabled. Punch-hole opens Music, Timer, Alarm & Stopwatch on tap."))
+        } else {
+            preferencesRepository.setClockHidden(false)
+            preferencesRepository.setShowHomeFavorites(true)
+            preferencesRepository.setShowHomeWidgets(true)
+            preferencesRepository.setQuickButtonAction(QuickButtonAction.DRAWER)
+            preferencesRepository.setPhoneShortcutPackage(LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT)
+            preferencesRepository.setCameraShortcutPackage(LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT)
+            _events.tryEmit(LauncherEvent.ShowMessage("Minimal Home layout restored (Music stays inside Punch-Hole popup)."))
+        }
+    }
+    fun setShowWidgetCarouselOnHome(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowWidgetCarouselOnHome(show) }
+    fun setShowCalendarStripOnHome(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowCalendarStripOnHome(show) }
+    fun setDisplayedCalendarIds(ids: Set<String>) = viewModelScope.launch { preferencesRepository.setDisplayedCalendarIds(ids) }
+    fun setWidgetsInSwipeUpDrawerOnly(only: Boolean) = viewModelScope.launch { preferencesRepository.setWidgetsInSwipeUpDrawerOnly(only) }
+    fun setQuickButtonAction(action: QuickButtonAction) = viewModelScope.launch { preferencesRepository.setQuickButtonAction(action) }
+
+    fun setAlphabetRailBothSides(bothSides: Boolean) = viewModelScope.launch { preferencesRepository.setAlphabetRailBothSides(bothSides) }
+    fun setShowAlphabetBarOnHome(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowAlphabetBarOnHome(show) }
+    fun setAlphabetBarPosition(position: Float) = viewModelScope.launch { preferencesRepository.setAlphabetBarPosition(position) }
+
     fun setPhoneShortcutPackage(pkg: String) = viewModelScope.launch { preferencesRepository.setPhoneShortcutPackage(pkg) }
     fun setCameraShortcutPackage(pkg: String) = viewModelScope.launch { preferencesRepository.setCameraShortcutPackage(pkg) }
     fun setAlarmShortcutPackage(pkg: String) = viewModelScope.launch { preferencesRepository.setAlarmShortcutPackage(pkg) }
@@ -585,10 +1008,16 @@ class LauncherViewModel(
     fun setSwipeRightGesture(action: GestureAction) = viewModelScope.launch { preferencesRepository.setSwipeRightGesture(action) }
     fun setDoubleTapToLock(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setDoubleTapToLock(enabled) }
 
-    // Camera Ring & Mindful Launch Delay / In-App Time Reminder
     fun setCameraRingVisibility(visibility: CameraRingVisibility) = viewModelScope.launch {
         preferencesRepository.setCameraRingVisibility(visibility)
     }
+    fun setCameraRingAlignment(offsetX: Int, offsetY: Int, scale: Float) = viewModelScope.launch {
+        preferencesRepository.setCameraRingAlignment(offsetX, offsetY, scale)
+    }
+    fun setUnifyDetailsIntoPunchHoleWhenBarOff(unify: Boolean) = viewModelScope.launch {
+        preferencesRepository.setUnifyDetailsIntoPunchHoleWhenBarOff(unify)
+    }
+
     fun setInAppReminderActive(active: Boolean) = viewModelScope.launch { preferencesRepository.setInAppReminderActive(active) }
     fun setFloatingProgressBar(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setFloatingProgressBar(enabled) }
     fun setFloatingBarStyle(style: FloatingBarStyle) = viewModelScope.launch { preferencesRepository.setFloatingBarStyle(style) }
@@ -605,7 +1034,6 @@ class LauncherViewModel(
         preferencesRepository.toggleMindfulMonitoredApp(packageName)
     }
 
-    // Block Now & Schedules
     fun blockAppsForDuration(apps: List<AppInfo>, durationHours: Int) {
         if (apps.isEmpty()) return
         val untilMs = System.currentTimeMillis() + durationHours.toLong() * 3_600_000L
@@ -643,19 +1071,21 @@ class LauncherViewModel(
         preferencesRepository.deleteSchedule(scheduleId)
     }
 
-    // Short Videos / Reels Blocker
     fun setShortVideosMasterEnabled(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setShortVideosMasterEnabled(enabled) }
     fun setBlockInstagramReels(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setBlockInstagramReels(enabled) }
     fun setBlockYoutubeShorts(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setBlockYoutubeShorts(enabled) }
     fun setBlockFacebookReels(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setBlockFacebookReels(enabled) }
     fun setBlockSnapchatSpotlight(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setBlockSnapchatSpotlight(enabled) }
 
-    // Notification Filter
     fun setNotificationFilterEnabled(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setNotificationFilterEnabled(enabled) }
     fun setNotificationOngoingSummary(enabled: Boolean) = viewModelScope.launch { preferencesRepository.setNotificationOngoingSummary(enabled) }
     fun toggleFilteredNotificationApp(packageName: String) = viewModelScope.launch {
         preferencesRepository.toggleFilteredNotificationApp(packageName)
     }
+    fun setShowNotificationBadges(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowNotificationBadges(show) }
+    fun setShowBadgesOnFavorites(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowBadgesOnFavorites(show) }
+    fun setShowBadgesOnFolders(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowBadgesOnFolders(show) }
+    fun setShowBadgesOnAppList(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowBadgesOnAppList(show) }
 
     fun clearFilteredNotifications() {
         onClearNotificationsCallback()
@@ -666,13 +1096,11 @@ class LauncherViewModel(
         appsRepository.launchPackage(packageName)
     }
 
-    // Habit / Goal Tracker
     fun upsertHabit(habit: HabitEntry) = viewModelScope.launch { preferencesRepository.upsertHabit(habit) }
     fun toggleHabitDate(habitId: String, isoDate: String) = viewModelScope.launch { preferencesRepository.toggleHabitDate(habitId, isoDate) }
     fun setPrimaryHabit(habitId: String) = viewModelScope.launch { preferencesRepository.setPrimaryHabit(habitId) }
     fun deleteHabit(habitId: String) = viewModelScope.launch { preferencesRepository.deleteHabit(habitId) }
 
-    // Home Widgets (including free custom width & height resize)
     fun setShowHomeWidgets(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowHomeWidgets(show) }
     fun toggleBuiltInWidget(type: BuiltInWidgetType) = viewModelScope.launch { preferencesRepository.toggleBuiltInWidget(type) }
     fun setBuiltInWidgetSize(type: BuiltInWidgetType, size: WidgetSize) = viewModelScope.launch {
@@ -690,27 +1118,27 @@ class LauncherViewModel(
     }
     fun removeHostedWidget(appWidgetId: Int) = viewModelScope.launch { preferencesRepository.removeHostedWidget(appWidgetId) }
 
+    fun setAppLanguageTag(languageTag: String) = viewModelScope.launch {
+        preferencesRepository.setAppLanguageTag(languageTag)
+    }
+
     fun showMessage(message: String) {
         _events.tryEmit(LauncherEvent.ShowMessage(message))
     }
 
-    // System & Permission Intents
     fun openHomeSettings() {
         if (!appsRepository.openHomeSettings()) {
             _events.tryEmit(LauncherEvent.ShowMessage("Open system Settings → Apps → Default apps"))
         }
     }
 
-    fun openDeviceSettings() {
-        appsRepository.openDeviceSettings()
-    }
-
+    fun openDeviceSettings() { appsRepository.openDeviceSettings() }
+    fun openLanguageSettings() { appsRepository.openLanguageSettings() }
     fun openWallpaperPicker() {
         if (!appsRepository.openWallpaperPicker()) {
             _events.tryEmit(LauncherEvent.ShowMessage("No wallpaper picker found"))
         }
     }
-
     fun openUsageAccessSettings() { appsRepository.openUsageAccessSettings() }
     fun openOverlayPermissionSettings() { appsRepository.openOverlayPermissionSettings() }
     fun openAccessibilitySettings() { appsRepository.openAccessibilitySettings() }
@@ -726,6 +1154,7 @@ class LauncherViewModel(
 
     sealed interface LauncherEvent {
         data class ShowMessage(val message: String) : LauncherEvent
+        data object LaunchVoiceSearch : LauncherEvent
     }
 
     class Factory(

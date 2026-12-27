@@ -23,6 +23,10 @@ import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+
 class AndroidUsageStatsRepository(
     private val context: Context,
 ) : UsageStatsRepository {
@@ -34,7 +38,26 @@ class AndroidUsageStatsRepository(
             accessibilityPrecision = isAccessibilityServiceEnabled(),
             notificationListener = isNotificationListenerEnabled(),
             batteryOptimizationIgnored = isBatteryOptimizationIgnored(),
+            contactsAccess = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_CONTACTS,
+            ) == PackageManager.PERMISSION_GRANTED,
+            filesAccess = hasMediaOrStoragePermission(),
+            microphoneAccess = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED,
         )
+    }
+
+    private fun hasMediaOrStoragePermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
     }
 
     private fun hasUsageStatsPermission(): Boolean {

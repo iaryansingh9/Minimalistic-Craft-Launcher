@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.minimalistic.craftlauncher.data.model.AppFolderRecord
+import com.minimalistic.craftlauncher.data.model.AppIconOverride
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
 import com.minimalistic.craftlauncher.data.model.BuiltInWidgetType
@@ -19,16 +21,27 @@ import com.minimalistic.craftlauncher.data.model.ChargingAnimationStyle
 import com.minimalistic.craftlauncher.data.model.ClockFormat
 import com.minimalistic.craftlauncher.data.model.ClockRingShape
 import com.minimalistic.craftlauncher.data.model.ClockStyle
+import com.minimalistic.craftlauncher.data.model.ClockWeightOption
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
 import com.minimalistic.craftlauncher.data.model.DrawerLayoutMode
+import com.minimalistic.craftlauncher.data.model.DrawerSearchPlacement
+import com.minimalistic.craftlauncher.data.model.FavoritesDisplayMode
 import com.minimalistic.craftlauncher.data.model.FloatingBarStyle
+import com.minimalistic.craftlauncher.data.model.FolderDrawerPlacement
+import com.minimalistic.craftlauncher.data.model.FolderIconStyle
+import com.minimalistic.craftlauncher.data.model.FolderOpenStyle
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
 import com.minimalistic.craftlauncher.data.model.GestureAction
 import com.minimalistic.craftlauncher.data.model.HabitEntry
 import com.minimalistic.craftlauncher.data.model.HomeRingMode
+import com.minimalistic.craftlauncher.data.model.HomeSearchPlacement
 import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
+import com.minimalistic.craftlauncher.data.model.IconPackMode
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
+import com.minimalistic.craftlauncher.data.model.QuickButtonAction
+import com.minimalistic.craftlauncher.data.model.SearchBarMode
+import com.minimalistic.craftlauncher.data.model.SearchEngine
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
 import com.minimalistic.craftlauncher.data.model.WallpaperPreset
@@ -61,17 +74,42 @@ class DataStorePreferencesRepository(
         val WALLPAPER_PRESET = stringPreferencesKey("wallpaper_preset")
         val LIVE_WALLPAPER_ENABLED = booleanPreferencesKey("live_wallpaper_enabled")
         val GLASS_BLUR_INTENSITY = floatPreferencesKey("glass_blur_intensity")
+        val DIM_WALLPAPER_AMOUNT = floatPreferencesKey("dim_wallpaper_amount")
+        val HIDE_STATUS_BAR_HOME = booleanPreferencesKey("hide_status_bar_home")
+        val HIDE_NAV_BAR_HOME = booleanPreferencesKey("hide_nav_bar_home")
         val CUSTOM_BG_COLOR = longPreferencesKey("custom_bg_color_argb")
         val CUSTOM_ACCENT_COLOR = longPreferencesKey("custom_accent_color_argb")
         val CUSTOM_WALLPAPER_PATH = stringPreferencesKey("custom_wallpaper_path")
         val GLASS_EFFECT_ENABLED = booleanPreferencesKey("glass_effect_enabled")
         val MONOCHROME_MODE = booleanPreferencesKey("monochrome_mode")
         val SHOW_DRAWER_APP_ICONS = booleanPreferencesKey("show_drawer_app_icons")
+
+        val ICON_PACK_MODE = stringPreferencesKey("icon_pack_mode")
+        val FORCE_OUTLINE_ICONS = booleanPreferencesKey("force_outline_icons")
+        val RENAMED_APPS = stringPreferencesKey("renamed_apps_map")
+        val CUSTOM_ICON_OVERRIDES = stringPreferencesKey("custom_icon_overrides_map")
+        val APP_FOLDERS = stringPreferencesKey("app_folders_records")
+        val FOLDER_PLACEMENT = stringPreferencesKey("folder_placement")
+        val FOLDER_ICON_STYLE = stringPreferencesKey("folder_icon_style")
+        val FOLDER_OPEN_STYLE = stringPreferencesKey("folder_open_style")
+
+        val LOCKED_PACKAGES = stringPreferencesKey("locked_packages")
+        val APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
+        val USE_BIOMETRIC_APP_LOCK = booleanPreferencesKey("use_biometric_app_lock")
+        val HIDE_LOCKED_IN_DRAWER = booleanPreferencesKey("hide_locked_in_drawer")
+
         val FONT_SIZE_SCALE = stringPreferencesKey("font_size_scale")
         val FONT_FAMILY = stringPreferencesKey("font_family")
+        val HOME_FONT_MULTIPLIER = floatPreferencesKey("home_font_multiplier")
+        val DRAWER_FONT_MULTIPLIER = floatPreferencesKey("drawer_font_multiplier")
         val CLOCK_FORMAT = stringPreferencesKey("clock_format")
         val CLOCK_STYLE = stringPreferencesKey("clock_style")
         val CLOCK_RING_SHAPE = stringPreferencesKey("clock_ring_shape")
+        val CLOCK_WEIGHT = stringPreferencesKey("clock_weight")
+        val CLOCK_FONT_FAMILY = stringPreferencesKey("clock_font_family")
+        val CLOCK_HIDDEN = booleanPreferencesKey("clock_hidden")
+        val CLOCK_OFFSET_X = floatPreferencesKey("clock_offset_x")
+        val CLOCK_OFFSET_Y = floatPreferencesKey("clock_offset_y")
         val HOME_RING_MODE = stringPreferencesKey("home_ring_mode")
         val SHOW_BATTERY_RING = booleanPreferencesKey("show_battery_ring")
         val SHOW_DAY_RING = booleanPreferencesKey("show_day_remaining_ring")
@@ -83,6 +121,33 @@ class DataStorePreferencesRepository(
         val AUTO_FOCUS_SEARCH = booleanPreferencesKey("auto_focus_search")
         val CHARGING_ANIMATION = booleanPreferencesKey("charging_animation")
         val MATCHING_LOCK_SCREEN = booleanPreferencesKey("matching_lock_screen")
+
+        val SEARCH_BAR_MODE = stringPreferencesKey("search_bar_mode")
+        val SEARCH_ENGINE = stringPreferencesKey("search_engine")
+        val HOME_SEARCH_PLACEMENT = stringPreferencesKey("home_search_placement")
+        val DRAWER_SEARCH_PLACEMENT = stringPreferencesKey("drawer_search_placement")
+        val SEARCH_CONTACTS_ENABLED = booleanPreferencesKey("search_contacts_enabled")
+        val SEARCH_FILES_ENABLED = booleanPreferencesKey("search_files_enabled")
+        val SEARCH_SHORTCUTS_ENABLED = booleanPreferencesKey("search_shortcuts_enabled")
+        val SEARCH_WEB_ENABLED = booleanPreferencesKey("search_web_enabled")
+
+        val SHOW_HOME_FAVORITES = booleanPreferencesKey("show_home_favorites")
+        val FAVORITES_DISPLAY_MODE = stringPreferencesKey("favorites_display_mode")
+        val FAVORITES_OFFSET_X = floatPreferencesKey("favorites_offset_x")
+        val FAVORITES_OFFSET_Y = floatPreferencesKey("favorites_offset_y")
+        val SHOW_MEDIA_WIDGET_HOME = booleanPreferencesKey("show_media_widget_home")
+        val SHOW_HOME_NOTIF_BANNER = booleanPreferencesKey("show_home_notif_banner")
+        val SHOW_QUICK_CHIPS_HOME = booleanPreferencesKey("show_quick_chips_home")
+        val SHOW_WIDGET_CAROUSEL_HOME = booleanPreferencesKey("show_widget_carousel_home")
+        val SHOW_CALENDAR_STRIP_HOME = booleanPreferencesKey("show_calendar_strip_home")
+        val DISPLAYED_CALENDAR_IDS = stringPreferencesKey("displayed_calendar_ids")
+        val WIDGETS_SWIPE_UP_ONLY = booleanPreferencesKey("widgets_swipe_up_only")
+        val QUICK_BUTTON_ACTION = stringPreferencesKey("quick_button_action")
+
+        val ALPHABET_RAIL_BOTH_SIDES = booleanPreferencesKey("alphabet_rail_both_sides")
+        val SHOW_ALPHABET_BAR_HOME = booleanPreferencesKey("show_alphabet_bar_home")
+        val ALPHABET_BAR_POSITION = floatPreferencesKey("alphabet_bar_position")
+
         val PHONE_SHORTCUT = stringPreferencesKey("phone_shortcut_pkg")
         val CAMERA_SHORTCUT = stringPreferencesKey("camera_shortcut_pkg")
         val ALARM_SHORTCUT = stringPreferencesKey("alarm_shortcut_pkg")
@@ -95,6 +160,11 @@ class DataStorePreferencesRepository(
         val DOUBLE_TAP_LOCK = booleanPreferencesKey("double_tap_lock")
 
         val CAMERA_RING_VISIBILITY = stringPreferencesKey("camera_ring_visibility")
+        val CAMERA_RING_OFFSET_X = intPreferencesKey("camera_ring_offset_x")
+        val CAMERA_RING_OFFSET_Y = intPreferencesKey("camera_ring_offset_y")
+        val CAMERA_RING_SCALE = floatPreferencesKey("camera_ring_scale")
+        val UNIFY_PUNCH_HOLE_WHEN_BAR_OFF = booleanPreferencesKey("unify_punch_hole_when_bar_off")
+
         val IN_APP_REMINDER_ACTIVE = booleanPreferencesKey("in_app_reminder_active")
         val FLOATING_PROGRESS_BAR = booleanPreferencesKey("floating_progress_bar")
         val FLOATING_BAR_STYLE = stringPreferencesKey("floating_bar_style")
@@ -119,6 +189,10 @@ class DataStorePreferencesRepository(
         val NOTIF_FILTER_ENABLED = booleanPreferencesKey("notif_filter_enabled")
         val NOTIF_ONGOING_SUMMARY = booleanPreferencesKey("notif_ongoing_summary")
         val FILTERED_NOTIF_PACKAGES = stringPreferencesKey("filtered_notif_packages")
+        val SHOW_NOTIF_BADGES = booleanPreferencesKey("show_notif_badges")
+        val SHOW_BADGES_FAVS = booleanPreferencesKey("show_badges_favs")
+        val SHOW_BADGES_FOLDERS = booleanPreferencesKey("show_badges_folders")
+        val SHOW_BADGES_LIST = booleanPreferencesKey("show_badges_list")
 
         val HABIT_RECORDS = stringPreferencesKey("habit_tracker_records")
         val SHOW_HOME_WIDGETS = booleanPreferencesKey("show_home_widgets")
@@ -127,15 +201,12 @@ class DataStorePreferencesRepository(
         val BUILT_IN_WIDGET_WIDTHS = stringPreferencesKey("builtin_widget_widths")
         val BUILT_IN_WIDGET_HEIGHTS = stringPreferencesKey("builtin_widget_heights")
         val HOSTED_WIDGET_RECORDS = stringPreferencesKey("hosted_widget_records")
+        val APP_LANGUAGE_TAG = stringPreferencesKey("app_language_tag")
     }
 
     override val preferences: Flow<LauncherPreferences> = context.launcherDataStore.data
         .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
         .map { prefs ->
             val now = System.currentTimeMillis()
@@ -150,11 +221,25 @@ class DataStorePreferencesRepository(
             val defaultPreset = if (customWall != null) WallpaperPreset.CUSTOM_IMAGE else WallpaperPreset.AURORA_DARK
             val wallpaperPreset = enumOrDefault(prefs[Keys.WALLPAPER_PRESET], defaultPreset)
 
+            val iconPackMode = enumOrDefault(prefs[Keys.ICON_PACK_MODE], IconPackMode.SYSTEM_DEFAULT)
+            val forceOutlineIcons = prefs[Keys.FORCE_OUTLINE_ICONS] ?: (iconPackMode == IconPackMode.FORCE_OUTLINE)
+            val renamedApps = LocalRecordsCodec.decodeStringMap(prefs[Keys.RENAMED_APPS])
+            val iconOverrides = LocalRecordsCodec.decodeAppIconOverrides(prefs[Keys.CUSTOM_ICON_OVERRIDES])
+            val folders = LocalRecordsCodec.decodeAppFolders(prefs[Keys.APP_FOLDERS])
+            val folderPlacement = enumOrDefault(prefs[Keys.FOLDER_PLACEMENT], FolderDrawerPlacement.OWN_SECTION)
+            val folderIconStyle = enumOrDefault(prefs[Keys.FOLDER_ICON_STYLE], FolderIconStyle.MINI_GRID)
+            val folderOpenStyle = enumOrDefault(prefs[Keys.FOLDER_OPEN_STYLE], FolderOpenStyle.BOTTOM_SHEET)
+
+            val lockedPackages = LocalRecordsCodec.decodeStringSet(prefs[Keys.LOCKED_PACKAGES])
+
             val fontScale = enumOrDefault(prefs[Keys.FONT_SIZE_SCALE], FontSizeScale.MEDIUM)
             val fontFamily = enumOrDefault(prefs[Keys.FONT_FAMILY], FontFamilyOption.NOTHING_DOT)
             val clockFormat = enumOrDefault(prefs[Keys.CLOCK_FORMAT], ClockFormat.SYSTEM)
             val clockStyle = enumOrDefault(prefs[Keys.CLOCK_STYLE], ClockStyle.MINIMAL_RING)
             val clockRingShape = enumOrDefault(prefs[Keys.CLOCK_RING_SHAPE], ClockRingShape.CIRCLE)
+            val clockWeight = enumOrDefault(prefs[Keys.CLOCK_WEIGHT], ClockWeightOption.BOLD)
+            val clockFontFamily = prefs[Keys.CLOCK_FONT_FAMILY]?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { FontFamilyOption.valueOf(it) }.getOrNull() }
             val homeRingMode = enumOrDefault(prefs[Keys.HOME_RING_MODE], HomeRingMode.BATTERY)
             val chargingAnimStyle = enumOrDefault(
                 prefs[Keys.CHARGING_ANIM_STYLE],
@@ -171,7 +256,13 @@ class DataStorePreferencesRepository(
                 FloatingBarStyle.SLIM_EDGE_LINE,
             )
 
-            // Keep 1 single clean active metric on the main clock ring
+            val searchBarMode = enumOrDefault(prefs[Keys.SEARCH_BAR_MODE], SearchBarMode.UNIFIED_SEARCH)
+            val searchEngine = enumOrDefault(prefs[Keys.SEARCH_ENGINE], SearchEngine.DUCKDUCKGO)
+            val homeSearchPlacement = enumOrDefault(prefs[Keys.HOME_SEARCH_PLACEMENT], HomeSearchPlacement.BELOW_CLOCK)
+            val drawerSearchPlacement = enumOrDefault(prefs[Keys.DRAWER_SEARCH_PLACEMENT], DrawerSearchPlacement.TOP)
+            val favoritesDisplayMode = enumOrDefault(prefs[Keys.FAVORITES_DISPLAY_MODE], FavoritesDisplayMode.TEXT_ONLY)
+            val quickButtonAction = enumOrDefault(prefs[Keys.QUICK_BUTTON_ACTION], QuickButtonAction.DRAWER)
+
             val showBatteryRing = prefs[Keys.SHOW_BATTERY_RING] ?: (homeRingMode == HomeRingMode.BATTERY)
             val showDayRing = prefs[Keys.SHOW_DAY_RING] ?: (
                 homeRingMode == HomeRingMode.DAY_REMAINING || homeRingMode == HomeRingMode.DAY_NIGHT_CYCLE
@@ -215,7 +306,6 @@ class DataStorePreferencesRepository(
                 ?: LauncherPreferences.defaultSchedules()
 
             val filteredNotifPkgs = LocalRecordsCodec.decodeStringSet(prefs[Keys.FILTERED_NOTIF_PACKAGES])
-
             val habits = LocalRecordsCodec.decodeHabits(prefs[Keys.HABIT_RECORDS])
                 ?: LauncherPreferences.defaultHabits()
 
@@ -238,17 +328,39 @@ class DataStorePreferencesRepository(
                 wallpaperPreset = wallpaperPreset,
                 liveWallpaperEnabled = prefs[Keys.LIVE_WALLPAPER_ENABLED] ?: true,
                 glassBlurIntensity = (prefs[Keys.GLASS_BLUR_INTENSITY] ?: 0.65f).coerceIn(0f, 1f),
+                dimWallpaperAmount = (prefs[Keys.DIM_WALLPAPER_AMOUNT] ?: 0f).coerceIn(0f, 0.85f),
+                hideStatusBarOnHome = prefs[Keys.HIDE_STATUS_BAR_HOME] ?: false,
+                hideNavBarOnHome = prefs[Keys.HIDE_NAV_BAR_HOME] ?: false,
                 customBgColorArgb = prefs[Keys.CUSTOM_BG_COLOR] ?: 0xFF0A0D10L,
                 customAccentColorArgb = prefs[Keys.CUSTOM_ACCENT_COLOR] ?: 0xFFA9E6C4L,
                 customWallpaperPath = customWall,
                 glassEffectEnabled = prefs[Keys.GLASS_EFFECT_ENABLED] ?: true,
                 monochromeMode = prefs[Keys.MONOCHROME_MODE] ?: false,
                 showDrawerAppIcons = prefs[Keys.SHOW_DRAWER_APP_ICONS] ?: false,
+                iconPackMode = iconPackMode,
+                forceOutlineIcons = forceOutlineIcons,
+                renamedApps = renamedApps,
+                customAppIconOverrides = iconOverrides,
+                appFolders = folders,
+                folderPlacement = folderPlacement,
+                folderIconStyle = folderIconStyle,
+                folderOpenStyle = folderOpenStyle,
+                lockedPackages = lockedPackages,
+                appLockPinHash = prefs[Keys.APP_LOCK_PIN_HASH].orEmpty(),
+                useBiometricAppLock = prefs[Keys.USE_BIOMETRIC_APP_LOCK] ?: true,
+                hideLockedAppsInDrawer = prefs[Keys.HIDE_LOCKED_IN_DRAWER] ?: false,
                 fontSizeScale = fontScale,
                 fontFamily = fontFamily,
+                homeFontSizeMultiplier = (prefs[Keys.HOME_FONT_MULTIPLIER] ?: 1.0f).coerceIn(0.75f, 1.45f),
+                drawerFontSizeMultiplier = (prefs[Keys.DRAWER_FONT_MULTIPLIER] ?: 1.0f).coerceIn(0.75f, 1.45f),
                 clockFormat = clockFormat,
                 clockStyle = clockStyle,
                 clockRingShape = clockRingShape,
+                clockWeight = clockWeight,
+                clockFontFamily = clockFontFamily,
+                clockHidden = prefs[Keys.CLOCK_HIDDEN] ?: false,
+                clockOffsetXFraction = (prefs[Keys.CLOCK_OFFSET_X] ?: 0f).coerceIn(-0.25f, 0.25f),
+                clockOffsetYFraction = (prefs[Keys.CLOCK_OFFSET_Y] ?: 0f).coerceIn(-0.18f, 0.42f),
                 homeRingMode = homeRingMode,
                 showBatteryRing = showBatteryRing,
                 showDayRemainingRing = showDayRing,
@@ -260,6 +372,29 @@ class DataStorePreferencesRepository(
                 autoFocusSearch = prefs[Keys.AUTO_FOCUS_SEARCH] ?: false,
                 showChargingAnimation = prefs[Keys.CHARGING_ANIMATION] ?: true,
                 matchingLockScreenBackground = prefs[Keys.MATCHING_LOCK_SCREEN] ?: true,
+                searchBarMode = searchBarMode,
+                searchEngine = searchEngine,
+                homeSearchPlacement = homeSearchPlacement,
+                drawerSearchPlacement = drawerSearchPlacement,
+                searchContactsEnabled = prefs[Keys.SEARCH_CONTACTS_ENABLED] ?: true,
+                searchFilesEnabled = prefs[Keys.SEARCH_FILES_ENABLED] ?: true,
+                searchShortcutsEnabled = prefs[Keys.SEARCH_SHORTCUTS_ENABLED] ?: true,
+                searchWebEnabled = prefs[Keys.SEARCH_WEB_ENABLED] ?: true,
+                showHomeFavorites = prefs[Keys.SHOW_HOME_FAVORITES] ?: true,
+                favoritesDisplayMode = favoritesDisplayMode,
+                favoritesOffsetXFraction = (prefs[Keys.FAVORITES_OFFSET_X] ?: 0f).coerceIn(-0.15f, 0.65f),
+                favoritesOffsetYFraction = (prefs[Keys.FAVORITES_OFFSET_Y] ?: 0f).coerceIn(-0.20f, 0.60f),
+                showMediaWidgetOnHome = prefs[Keys.SHOW_MEDIA_WIDGET_HOME] ?: false,
+                showHomeNotificationBanner = prefs[Keys.SHOW_HOME_NOTIF_BANNER] ?: true,
+                showQuickChipsOnHome = prefs[Keys.SHOW_QUICK_CHIPS_HOME] ?: true,
+                showWidgetCarouselOnHome = prefs[Keys.SHOW_WIDGET_CAROUSEL_HOME] ?: false,
+                showCalendarStripOnHome = prefs[Keys.SHOW_CALENDAR_STRIP_HOME] ?: false,
+                displayedCalendarIds = LocalRecordsCodec.decodeStringSet(prefs[Keys.DISPLAYED_CALENDAR_IDS]),
+                widgetsInSwipeUpDrawerOnly = prefs[Keys.WIDGETS_SWIPE_UP_ONLY] ?: false,
+                quickButtonAction = quickButtonAction,
+                alphabetRailBothSides = prefs[Keys.ALPHABET_RAIL_BOTH_SIDES] ?: false,
+                showAlphabetBarOnHome = prefs[Keys.SHOW_ALPHABET_BAR_HOME] ?: false,
+                alphabetBarPosition = (prefs[Keys.ALPHABET_BAR_POSITION] ?: 0.5f).coerceIn(0f, 1f),
                 phoneShortcutPackage = prefs[Keys.PHONE_SHORTCUT] ?: LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT,
                 cameraShortcutPackage = prefs[Keys.CAMERA_SHORTCUT] ?: LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT,
                 alarmShortcutPackage = prefs[Keys.ALARM_SHORTCUT] ?: LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT,
@@ -271,6 +406,10 @@ class DataStorePreferencesRepository(
                 swipeRightGesture = swipeRightGesture,
                 doubleTapToLock = prefs[Keys.DOUBLE_TAP_LOCK] ?: true,
                 cameraRingVisibility = cameraRingVisibility,
+                cameraRingOffsetX = (prefs[Keys.CAMERA_RING_OFFSET_X] ?: 0).coerceIn(-140, 140),
+                cameraRingOffsetY = (prefs[Keys.CAMERA_RING_OFFSET_Y] ?: 0).coerceIn(-36, 96),
+                cameraRingScale = (prefs[Keys.CAMERA_RING_SCALE] ?: 1.0f).coerceIn(0.65f, 1.85f),
+                unifyDetailsIntoPunchHoleWhenBarOff = prefs[Keys.UNIFY_PUNCH_HOLE_WHEN_BAR_OFF] ?: true,
                 inAppReminderActive = prefs[Keys.IN_APP_REMINDER_ACTIVE] ?: true,
                 floatingProgressBar = prefs[Keys.FLOATING_PROGRESS_BAR] ?: true,
                 floatingBarStyle = floatingBarStyle,
@@ -292,6 +431,10 @@ class DataStorePreferencesRepository(
                 notificationFilterEnabled = prefs[Keys.NOTIF_FILTER_ENABLED] ?: false,
                 notificationOngoingSummary = prefs[Keys.NOTIF_ONGOING_SUMMARY] ?: true,
                 filteredNotificationPackages = filteredNotifPkgs,
+                showNotificationBadges = prefs[Keys.SHOW_NOTIF_BADGES] ?: true,
+                showBadgesOnFavorites = prefs[Keys.SHOW_BADGES_FAVS] ?: true,
+                showBadgesOnFolders = prefs[Keys.SHOW_BADGES_FOLDERS] ?: true,
+                showBadgesOnAppList = prefs[Keys.SHOW_BADGES_LIST] ?: true,
                 habits = habits,
                 showHomeWidgets = prefs[Keys.SHOW_HOME_WIDGETS] ?: true,
                 enabledBuiltInWidgets = builtInWidgets,
@@ -299,6 +442,7 @@ class DataStorePreferencesRepository(
                 builtInWidgetWidths = builtInWidgetWidths,
                 builtInWidgetHeights = builtInWidgetHeights,
                 hostedWidgets = hostedWidgets,
+                appLanguageTag = prefs[Keys.APP_LANGUAGE_TAG].orEmpty(),
             )
         }
 
@@ -311,6 +455,12 @@ class DataStorePreferencesRepository(
             val current = decodePinnedPackages(prefs[Keys.PINNED_PACKAGES]).toMutableList()
             if (current.contains(packageName)) current.remove(packageName) else current.add(packageName)
             prefs[Keys.PINNED_PACKAGES] = encodePinnedPackages(current)
+        }
+    }
+
+    override suspend fun setPinnedPackagesOrder(orderedPackages: List<String>) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.PINNED_PACKAGES] = encodePinnedPackages(orderedPackages)
         }
     }
 
@@ -350,7 +500,9 @@ class DataStorePreferencesRepository(
     override suspend fun setDrawerLayoutMode(mode: DrawerLayoutMode) {
         context.launcherDataStore.edit {
             it[Keys.DRAWER_LAYOUT_MODE] = mode.name
-            it[Keys.SHOW_DRAWER_APP_ICONS] = mode != DrawerLayoutMode.CLASSIC_TEXT_LIST
+            if (mode == DrawerLayoutMode.LIST_WITH_ICONS || mode == DrawerLayoutMode.GRID_COLUMNS) {
+                it[Keys.SHOW_DRAWER_APP_ICONS] = true
+            }
         }
     }
 
@@ -402,6 +554,18 @@ class DataStorePreferencesRepository(
         context.launcherDataStore.edit { it[Keys.GLASS_BLUR_INTENSITY] = intensity.coerceIn(0f, 1f) }
     }
 
+    override suspend fun setDimWallpaperAmount(dimAmount: Float) {
+        context.launcherDataStore.edit { it[Keys.DIM_WALLPAPER_AMOUNT] = dimAmount.coerceIn(0f, 0.85f) }
+    }
+
+    override suspend fun setHideStatusBarOnHome(hide: Boolean) {
+        context.launcherDataStore.edit { it[Keys.HIDE_STATUS_BAR_HOME] = hide }
+    }
+
+    override suspend fun setHideNavBarOnHome(hide: Boolean) {
+        context.launcherDataStore.edit { it[Keys.HIDE_NAV_BAR_HOME] = hide }
+    }
+
     override suspend fun setCustomThemeColors(bgColorArgb: Long, accentColorArgb: Long) {
         context.launcherDataStore.edit {
             it[Keys.CUSTOM_BG_COLOR] = bgColorArgb
@@ -444,12 +608,104 @@ class DataStorePreferencesRepository(
         }
     }
 
+    override suspend fun setIconPackMode(mode: IconPackMode) {
+        context.launcherDataStore.edit {
+            it[Keys.ICON_PACK_MODE] = mode.name
+            if (mode == IconPackMode.FORCE_OUTLINE) {
+                it[Keys.FORCE_OUTLINE_ICONS] = true
+            }
+        }
+    }
+
+    override suspend fun setForceOutlineIcons(force: Boolean) {
+        context.launcherDataStore.edit {
+            it[Keys.FORCE_OUTLINE_ICONS] = force
+            if (force) {
+                it[Keys.ICON_PACK_MODE] = IconPackMode.FORCE_OUTLINE.name
+            }
+        }
+    }
+
+    override suspend fun setAppRename(packageName: String, customName: String?) {
+        context.launcherDataStore.edit { prefs ->
+            val map = LocalRecordsCodec.decodeStringMap(prefs[Keys.RENAMED_APPS]).toMutableMap()
+            val cleaned = customName?.trim().orEmpty()
+            if (cleaned.isEmpty()) map.remove(packageName) else map[packageName] = cleaned
+            prefs[Keys.RENAMED_APPS] = LocalRecordsCodec.encodeStringMap(map)
+        }
+    }
+
+    override suspend fun setAppIconOverride(packageName: String, override: AppIconOverride) {
+        context.launcherDataStore.edit { prefs ->
+            val map = LocalRecordsCodec.decodeAppIconOverrides(prefs[Keys.CUSTOM_ICON_OVERRIDES]).toMutableMap()
+            if (override == AppIconOverride.FOLLOW_PACK) map.remove(packageName) else map[packageName] = override
+            prefs[Keys.CUSTOM_ICON_OVERRIDES] = LocalRecordsCodec.encodeAppIconOverrides(map)
+        }
+    }
+
+    override suspend fun upsertFolder(folder: AppFolderRecord) {
+        context.launcherDataStore.edit { prefs ->
+            val current = LocalRecordsCodec.decodeAppFolders(prefs[Keys.APP_FOLDERS]).toMutableList()
+            val idx = current.indexOfFirst { it.id == folder.id }
+            if (idx >= 0) current[idx] = folder else current.add(folder)
+            prefs[Keys.APP_FOLDERS] = LocalRecordsCodec.encodeAppFolders(current)
+        }
+    }
+
+    override suspend fun deleteFolder(folderId: String) {
+        context.launcherDataStore.edit { prefs ->
+            val updated = LocalRecordsCodec.decodeAppFolders(prefs[Keys.APP_FOLDERS])
+                .filterNot { it.id == folderId }
+            prefs[Keys.APP_FOLDERS] = LocalRecordsCodec.encodeAppFolders(updated)
+        }
+    }
+
+    override suspend fun setFolderPlacement(placement: FolderDrawerPlacement) {
+        context.launcherDataStore.edit { it[Keys.FOLDER_PLACEMENT] = placement.name }
+    }
+
+    override suspend fun setFolderIconStyle(style: FolderIconStyle) {
+        context.launcherDataStore.edit { it[Keys.FOLDER_ICON_STYLE] = style.name }
+    }
+
+    override suspend fun setFolderOpenStyle(style: FolderOpenStyle) {
+        context.launcherDataStore.edit { it[Keys.FOLDER_OPEN_STYLE] = style.name }
+    }
+
+    override suspend fun toggleLockedApp(packageName: String) {
+        context.launcherDataStore.edit { prefs ->
+            val set = LocalRecordsCodec.decodeStringSet(prefs[Keys.LOCKED_PACKAGES]).toMutableSet()
+            if (!set.add(packageName)) set.remove(packageName)
+            prefs[Keys.LOCKED_PACKAGES] = LocalRecordsCodec.encodeStringSet(set)
+        }
+    }
+
+    override suspend fun setAppLockPinHash(pinHash: String) {
+        context.launcherDataStore.edit { it[Keys.APP_LOCK_PIN_HASH] = pinHash }
+    }
+
+    override suspend fun setUseBiometricAppLock(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.USE_BIOMETRIC_APP_LOCK] = enabled }
+    }
+
+    override suspend fun setHideLockedAppsInDrawer(hide: Boolean) {
+        context.launcherDataStore.edit { it[Keys.HIDE_LOCKED_IN_DRAWER] = hide }
+    }
+
     override suspend fun setFontSizeScale(scale: FontSizeScale) {
         context.launcherDataStore.edit { it[Keys.FONT_SIZE_SCALE] = scale.name }
     }
 
     override suspend fun setFontFamily(fontFamily: FontFamilyOption) {
         context.launcherDataStore.edit { it[Keys.FONT_FAMILY] = fontFamily.name }
+    }
+
+    override suspend fun setHomeFontSizeMultiplier(multiplier: Float) {
+        context.launcherDataStore.edit { it[Keys.HOME_FONT_MULTIPLIER] = multiplier.coerceIn(0.75f, 1.45f) }
+    }
+
+    override suspend fun setDrawerFontSizeMultiplier(multiplier: Float) {
+        context.launcherDataStore.edit { it[Keys.DRAWER_FONT_MULTIPLIER] = multiplier.coerceIn(0.75f, 1.45f) }
     }
 
     override suspend fun setClockFormat(clockFormat: ClockFormat) {
@@ -462,6 +718,27 @@ class DataStorePreferencesRepository(
 
     override suspend fun setClockRingShape(shape: ClockRingShape) {
         context.launcherDataStore.edit { it[Keys.CLOCK_RING_SHAPE] = shape.name }
+    }
+
+    override suspend fun setClockWeight(weight: ClockWeightOption) {
+        context.launcherDataStore.edit { it[Keys.CLOCK_WEIGHT] = weight.name }
+    }
+
+    override suspend fun setClockFontFamily(fontFamily: FontFamilyOption?) {
+        context.launcherDataStore.edit {
+            if (fontFamily == null) it.remove(Keys.CLOCK_FONT_FAMILY) else it[Keys.CLOCK_FONT_FAMILY] = fontFamily.name
+        }
+    }
+
+    override suspend fun setClockHidden(hidden: Boolean) {
+        context.launcherDataStore.edit { it[Keys.CLOCK_HIDDEN] = hidden }
+    }
+
+    override suspend fun setClockPosition(offsetXFraction: Float, offsetYFraction: Float) {
+        context.launcherDataStore.edit {
+            it[Keys.CLOCK_OFFSET_X] = offsetXFraction.coerceIn(-0.25f, 0.25f)
+            it[Keys.CLOCK_OFFSET_Y] = offsetYFraction.coerceIn(-0.18f, 0.42f)
+        }
     }
 
     override suspend fun setHomeRingMode(mode: HomeRingMode) {
@@ -537,6 +814,97 @@ class DataStorePreferencesRepository(
         context.launcherDataStore.edit { it[Keys.MATCHING_LOCK_SCREEN] = enabled }
     }
 
+    override suspend fun setSearchBarMode(mode: SearchBarMode) {
+        context.launcherDataStore.edit { it[Keys.SEARCH_BAR_MODE] = mode.name }
+    }
+
+    override suspend fun setSearchEngine(engine: SearchEngine) {
+        context.launcherDataStore.edit { it[Keys.SEARCH_ENGINE] = engine.name }
+    }
+
+    override suspend fun setHomeSearchPlacement(placement: HomeSearchPlacement) {
+        context.launcherDataStore.edit { it[Keys.HOME_SEARCH_PLACEMENT] = placement.name }
+    }
+
+    override suspend fun setDrawerSearchPlacement(placement: DrawerSearchPlacement) {
+        context.launcherDataStore.edit { it[Keys.DRAWER_SEARCH_PLACEMENT] = placement.name }
+    }
+
+    override suspend fun setSearchContactsEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SEARCH_CONTACTS_ENABLED] = enabled }
+    }
+
+    override suspend fun setSearchFilesEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SEARCH_FILES_ENABLED] = enabled }
+    }
+
+    override suspend fun setSearchShortcutsEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SEARCH_SHORTCUTS_ENABLED] = enabled }
+    }
+
+    override suspend fun setSearchWebEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SEARCH_WEB_ENABLED] = enabled }
+    }
+
+    override suspend fun setShowHomeFavorites(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_HOME_FAVORITES] = show }
+    }
+
+    override suspend fun setFavoritesDisplayMode(mode: FavoritesDisplayMode) {
+        context.launcherDataStore.edit { it[Keys.FAVORITES_DISPLAY_MODE] = mode.name }
+    }
+
+    override suspend fun setFavoritesPosition(offsetXFraction: Float, offsetYFraction: Float) {
+        context.launcherDataStore.edit {
+            it[Keys.FAVORITES_OFFSET_X] = offsetXFraction.coerceIn(-0.15f, 0.65f)
+            it[Keys.FAVORITES_OFFSET_Y] = offsetYFraction.coerceIn(-0.20f, 0.60f)
+        }
+    }
+
+    override suspend fun setShowMediaWidgetOnHome(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_MEDIA_WIDGET_HOME] = show }
+    }
+
+    override suspend fun setShowHomeNotificationBanner(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_HOME_NOTIF_BANNER] = show }
+    }
+
+    override suspend fun setShowQuickChipsOnHome(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_QUICK_CHIPS_HOME] = show }
+    }
+
+    override suspend fun setShowWidgetCarouselOnHome(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_WIDGET_CAROUSEL_HOME] = show }
+    }
+
+    override suspend fun setShowCalendarStripOnHome(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_CALENDAR_STRIP_HOME] = show }
+    }
+
+    override suspend fun setDisplayedCalendarIds(ids: Set<String>) {
+        context.launcherDataStore.edit { it[Keys.DISPLAYED_CALENDAR_IDS] = LocalRecordsCodec.encodeStringSet(ids) }
+    }
+
+    override suspend fun setWidgetsInSwipeUpDrawerOnly(only: Boolean) {
+        context.launcherDataStore.edit { it[Keys.WIDGETS_SWIPE_UP_ONLY] = only }
+    }
+
+    override suspend fun setQuickButtonAction(action: QuickButtonAction) {
+        context.launcherDataStore.edit { it[Keys.QUICK_BUTTON_ACTION] = action.name }
+    }
+
+    override suspend fun setAlphabetRailBothSides(bothSides: Boolean) {
+        context.launcherDataStore.edit { it[Keys.ALPHABET_RAIL_BOTH_SIDES] = bothSides }
+    }
+
+    override suspend fun setShowAlphabetBarOnHome(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_ALPHABET_BAR_HOME] = show }
+    }
+
+    override suspend fun setAlphabetBarPosition(position: Float) {
+        context.launcherDataStore.edit { it[Keys.ALPHABET_BAR_POSITION] = position.coerceIn(0f, 1f) }
+    }
+
     override suspend fun setPhoneShortcutPackage(packageName: String) {
         context.launcherDataStore.edit { it[Keys.PHONE_SHORTCUT] = packageName }
     }
@@ -579,6 +947,18 @@ class DataStorePreferencesRepository(
 
     override suspend fun setCameraRingVisibility(visibility: CameraRingVisibility) {
         context.launcherDataStore.edit { it[Keys.CAMERA_RING_VISIBILITY] = visibility.name }
+    }
+
+    override suspend fun setCameraRingAlignment(offsetX: Int, offsetY: Int, scale: Float) {
+        context.launcherDataStore.edit {
+            it[Keys.CAMERA_RING_OFFSET_X] = offsetX.coerceIn(-140, 140)
+            it[Keys.CAMERA_RING_OFFSET_Y] = offsetY.coerceIn(-36, 96)
+            it[Keys.CAMERA_RING_SCALE] = scale.coerceIn(0.65f, 1.85f)
+        }
+    }
+
+    override suspend fun setUnifyDetailsIntoPunchHoleWhenBarOff(unify: Boolean) {
+        context.launcherDataStore.edit { it[Keys.UNIFY_PUNCH_HOLE_WHEN_BAR_OFF] = unify }
     }
 
     override suspend fun setInAppReminderActive(active: Boolean) {
@@ -727,6 +1107,22 @@ class DataStorePreferencesRepository(
         }
     }
 
+    override suspend fun setShowNotificationBadges(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_NOTIF_BADGES] = show }
+    }
+
+    override suspend fun setShowBadgesOnFavorites(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_BADGES_FAVS] = show }
+    }
+
+    override suspend fun setShowBadgesOnFolders(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_BADGES_FOLDERS] = show }
+    }
+
+    override suspend fun setShowBadgesOnAppList(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_BADGES_LIST] = show }
+    }
+
     override suspend fun upsertHabit(habit: HabitEntry) {
         context.launcherDataStore.edit { prefs ->
             val base = (LocalRecordsCodec.decodeHabits(prefs[Keys.HABIT_RECORDS])
@@ -856,6 +1252,10 @@ class DataStorePreferencesRepository(
                 .filterNot { it.appWidgetId == appWidgetId }
             prefs[Keys.HOSTED_WIDGET_RECORDS] = LocalRecordsCodec.encodeHostedWidgets(updated)
         }
+    }
+
+    override suspend fun setAppLanguageTag(languageTag: String) {
+        context.launcherDataStore.edit { it[Keys.APP_LANGUAGE_TAG] = languageTag.trim() }
     }
 
     override suspend fun resetPreferences() {

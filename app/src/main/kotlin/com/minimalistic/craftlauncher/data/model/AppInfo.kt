@@ -16,6 +16,7 @@ data class AppInfo(
     val canUninstall: Boolean,
     val firstInstallTime: Long = 0L,
     val category: AppCategory = AppCategory.OTHER,
+    val originalLabel: String = label,
 ) {
     val indexLetter: String
         get() {

@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
 import com.minimalistic.craftlauncher.data.model.ThemeMode
@@ -333,6 +335,8 @@ fun MinimalisticCraftLauncherTheme(
     monochromeMode: Boolean = false,
     fontSizeScale: FontSizeScale = FontSizeScale.MEDIUM,
     fontFamily: FontFamilyOption = FontFamilyOption.NOTHING_DOT,
+    hideStatusBar: Boolean = false,
+    hideNavBar: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -391,6 +395,18 @@ fun MinimalisticCraftLauncherTheme(
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = useLightBars && !hasCustomImage
                 controller.isAppearanceLightNavigationBars = useLightBars && !hasCustomImage
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (hideStatusBar) {
+                    controller.hide(WindowInsetsCompat.Type.statusBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.statusBars())
+                }
+                if (hideNavBar) {
+                    controller.hide(WindowInsetsCompat.Type.navigationBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.navigationBars())
+                }
             }
         }
     }

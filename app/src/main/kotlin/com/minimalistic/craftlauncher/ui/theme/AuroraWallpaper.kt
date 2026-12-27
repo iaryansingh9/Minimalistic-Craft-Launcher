@@ -109,6 +109,14 @@ fun LauncherWallpaperLayer(
                 AuroraCanvasBackground(darkMode = true, phase = phase)
             }
         }
+        val dimAlpha = preferences.dimWallpaperAmount.coerceIn(0f, 0.85f)
+        if (dimAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = dimAlpha)),
+            )
+        }
     }
 }
 

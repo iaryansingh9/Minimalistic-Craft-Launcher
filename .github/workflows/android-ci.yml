@@ -31,6 +31,9 @@ jobs:
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest
 
+      - name: Run Android Lint
+        run: ./gradlew lintDebug
+
       - name: Build Debug APK
         run: ./gradlew assembleDebug
 
@@ -59,11 +62,21 @@ jobs:
       - name: Prepare release APK
         run: mv dist/app-debug.apk "dist/Minimalistic-Craft-Launcher-${GITHUB_REF_NAME}-debug.apk"
 
-      - name: Publish GitHub Release
+      - name: Publish or Update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            "dist/Minimalistic-Craft-Launcher-${GITHUB_REF_NAME}-debug.apk" \
-            --title "Minimalistic Craft Launcher ${GITHUB_REF_NAME}" \
-            --notes-file .github/RELEASE_NOTES.md
+          APK_PATH="dist/Minimalistic-Craft-Launcher-${GITHUB_REF_NAME}-debug.apk"
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "$APK_PATH" --clobber
+            gh release edit "${GITHUB_REF_NAME}" \
+              --title "Minimalistic Craft Launcher ${GITHUB_REF_NAME}" \
+              --notes-file .github/RELEASE_NOTES.md \
+              --latest
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              "$APK_PATH" \
+              --title "Minimalistic Craft Launcher ${GITHUB_REF_NAME}" \
+              --notes-file .github/RELEASE_NOTES.md \
+              --latest
+          fi

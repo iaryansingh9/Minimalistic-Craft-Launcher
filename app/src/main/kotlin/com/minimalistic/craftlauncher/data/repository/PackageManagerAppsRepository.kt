@@ -7,10 +7,12 @@ import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -22,16 +24,25 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Process
+import android.os.SystemClock
 import android.provider.AlarmClock
 import android.provider.CalendarContract
+import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import com.minimalistic.craftlauncher.data.model.AppCategory
 import com.minimalistic.craftlauncher.data.model.AppInfo
+import com.minimalistic.craftlauncher.data.model.AppShortcutInfo
+import com.minimalistic.craftlauncher.data.model.DeviceContactMatch
+import com.minimalistic.craftlauncher.data.model.DeviceFileMatch
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
+import com.minimalistic.craftlauncher.data.model.SearchEngine
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.WallpaperPreset
 import kotlinx.coroutines.Dispatchers
@@ -409,6 +420,275 @@ class PackageManagerAppsRepository(
         return startActivitySafely(
             Intent(Settings.ACTION_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) },
         )
+    }
+
+    override fun openLanguageSettings(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val appLocale = Intent(Settings.ACTION_APP_LOCALE_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (startActivitySafely(appLocale)) return true
+        }
+        val localeSettings = Intent(Settings.ACTION_LOCALE_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startActivitySafely(localeSettings) || openDeviceSettings()
+    }
+
+    override fun hasContactsPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CONTACTS,
+        ) == PackageManager.PERMISSION_GRANTED
+
+    override fun hasFilesPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    override fun hasAudioPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+
+    override suspend fun searchContacts(query: String, limit: Int): List<DeviceContactMatch> =
+        withContext(Dispatchers.IO) {
+            val q = query.trim()
+            if (q.length < 2 || !hasContactsPermission()) return@withContext emptyList()
+            val results = ArrayList<DeviceContactMatch>(limit)
+            val seen = HashSet<String>()
+            runCatching {
+                val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+                val projection = arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER,
+                    ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY,
+                )
+                val selection =
+                    "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} LIKE ? OR ${ContactsContract.CommonDataKinds.Phone.NUMBER} LIKE ?"
+                val args = arrayOf("%$q%", "%$q%")
+                context.contentResolver.query(
+                    uri,
+                    projection,
+                    selection,
+                    args,
+                    "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC",
+                )?.use { cursor ->
+                    val idIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                    val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
+                    val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                    val keyIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY)
+                    while (cursor.moveToNext() && results.size < limit) {
+                        val cid = if (idIdx >= 0) cursor.getLong(idIdx) else continue
+                        val name = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim().orEmpty() else ""
+                        val key = if (keyIdx >= 0) cursor.getString(keyIdx).orEmpty() else ""
+                        if (name.isBlank() || !seen.add("$cid|$name")) continue
+                        val phone = if (numIdx >= 0) cursor.getString(numIdx)?.trim() else null
+                        val lookupUri = ContactsContract.Contacts.getLookupUri(cid, key)?.toString()
+                            ?: ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, cid).toString()
+                        results.add(
+                            DeviceContactMatch(
+                                id = cid.toString(),
+                                displayName = name,
+                                phoneNumber = phone,
+                                lookupUri = lookupUri,
+                            ),
+                        )
+                    }
+                }
+            }
+            results
+        }
+
+    override suspend fun searchLocalFiles(query: String, limit: Int): List<DeviceFileMatch> =
+        withContext(Dispatchers.IO) {
+            val q = query.trim()
+            if (q.length < 2 || !hasFilesPermission()) return@withContext emptyList()
+            val results = ArrayList<DeviceFileMatch>(limit)
+            runCatching {
+                val collection = MediaStore.Files.getContentUri("external")
+                val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.MediaColumns.RELATIVE_PATH
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaStore.MediaColumns.DATA
+                }
+                val projection = arrayOf(
+                    MediaStore.MediaColumns._ID,
+                    MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.MIME_TYPE,
+                    relPathCol,
+                )
+                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?"
+                val args = arrayOf("%$q%")
+                context.contentResolver.query(
+                    collection,
+                    projection,
+                    selection,
+                    args,
+                    "${MediaStore.MediaColumns.DATE_MODIFIED} DESC",
+                )?.use { cursor ->
+                    val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+                    val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                    val mimeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
+                    val pathIdx = cursor.getColumnIndex(relPathCol)
+                    while (cursor.moveToNext() && results.size < limit) {
+                        val id = if (idIdx >= 0) cursor.getLong(idIdx) else continue
+                        val name = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim().orEmpty() else ""
+                        if (name.isBlank()) continue
+                        val mime = (if (mimeIdx >= 0) cursor.getString(mimeIdx) else null) ?: "*/*"
+                        val rel = (if (pathIdx >= 0) cursor.getString(pathIdx) else null) ?: ""
+                        val itemUri = ContentUris.withAppendedId(collection, id).toString()
+                        results.add(
+                            DeviceFileMatch(
+                                id = id.toString(),
+                                displayName = name,
+                                relativePath = rel,
+                                contentUri = itemUri,
+                                mimeType = mime,
+                            ),
+                        )
+                    }
+                }
+            }
+            results
+        }
+
+    override suspend fun searchAppShortcuts(
+        query: String,
+        apps: List<AppInfo>,
+        limit: Int,
+    ): List<AppShortcutInfo> = withContext(Dispatchers.IO) {
+        val q = query.trim().lowercase()
+        if (q.length < 2) return@withContext emptyList()
+        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+            ?: return@withContext emptyList()
+        val hasAccess = runCatching { launcherApps.hasShortcutHostPermission() }.getOrDefault(false)
+        if (!hasAccess) return@withContext emptyList()
+        val results = ArrayList<AppShortcutInfo>(limit)
+        runCatching {
+            val shortcutQuery = LauncherApps.ShortcutQuery().apply {
+                setQueryFlags(
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED,
+                )
+            }
+            val list = launcherApps.getShortcuts(shortcutQuery, Process.myUserHandle()).orEmpty()
+            for (sc in list) {
+                val lbl = (sc.shortLabel ?: sc.longLabel)?.toString()?.trim().orEmpty()
+                if (lbl.isNotBlank() && lbl.lowercase().contains(q)) {
+                    results.add(
+                        AppShortcutInfo(
+                            id = sc.id,
+                            packageName = sc.`package`,
+                            label = lbl,
+                        ),
+                    )
+                    if (results.size >= limit) break
+                }
+            }
+        }
+        results
+    }
+
+    override fun getShortcutsForPackage(packageName: String): List<AppShortcutInfo> {
+        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+            ?: return emptyList()
+        val hasAccess = runCatching { launcherApps.hasShortcutHostPermission() }.getOrDefault(false)
+        if (!hasAccess) return emptyList()
+        return runCatching {
+            val query = LauncherApps.ShortcutQuery().apply {
+                setPackage(packageName)
+                setQueryFlags(
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED,
+                )
+            }
+            launcherApps.getShortcuts(query, Process.myUserHandle()).orEmpty().mapNotNull { sc ->
+                val lbl = (sc.shortLabel ?: sc.longLabel)?.toString()?.trim().orEmpty()
+                if (lbl.isBlank()) null else AppShortcutInfo(id = sc.id, packageName = packageName, label = lbl)
+            }.take(5)
+        }.getOrDefault(emptyList())
+    }
+
+    override fun launchAppShortcut(packageName: String, shortcutId: String): Boolean {
+        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+            ?: return launchPackage(packageName)
+        return runCatching {
+            launcherApps.startShortcut(packageName, shortcutId, null, null, Process.myUserHandle())
+            true
+        }.getOrDefault(false)
+    }
+
+    override fun openWebSearch(query: String, engine: SearchEngine): Boolean {
+        val q = query.trim()
+        if (q.isEmpty()) return false
+        val url = "${engine.searchUrlPrefix}${Uri.encode(q)}"
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startActivitySafely(intent)
+    }
+
+    override fun openGeminiAssistant(initialPrompt: String?): Boolean {
+        val bardIntent = packageManager.getLaunchIntentForPackage("com.google.android.apps.bard")?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            if (!initialPrompt.isNullOrBlank()) {
+                putExtra(Intent.EXTRA_TEXT, initialPrompt)
+            }
+        }
+        if (bardIntent != null && startActivitySafely(bardIntent)) return true
+
+        val assistIntent = Intent(Intent.ACTION_ASSIST).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (startActivitySafely(assistIntent)) return true
+
+        val voiceIntent = Intent(Intent.ACTION_VOICE_COMMAND).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (startActivitySafely(voiceIntent)) return true
+
+        val webFallback = Intent(Intent.ACTION_VIEW, Uri.parse("https://gemini.google.com/app")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startActivitySafely(webFallback)
+    }
+
+    override fun openContact(lookupUri: String): Boolean {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(lookupUri)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startActivitySafely(intent)
+    }
+
+    override fun openLocalFile(contentUri: String, mimeType: String): Boolean {
+        val uri = Uri.parse(contentUri)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mimeType.ifBlank { "*/*" })
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return startActivitySafely(intent)
+    }
+
+    override fun dispatchMediaKey(keyCode: Int): Boolean {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        return runCatching {
+            val now = SystemClock.uptimeMillis()
+            audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+            true
+        }.getOrDefault(false)
     }
 
     override fun openUsageAccessSettings(): Boolean {

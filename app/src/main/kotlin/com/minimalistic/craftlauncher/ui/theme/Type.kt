@@ -25,14 +25,8 @@ private val CondensedFontFamily: FontFamily =
 private val UltraLightFontFamily: FontFamily =
     FontFamily(Typeface.create("sans-serif-light", Typeface.NORMAL))
 
-fun buildLauncherTypography(
-    fontScale: FontSizeScale = FontSizeScale.MEDIUM,
-    fontOption: FontFamilyOption = FontFamilyOption.NOTHING_DOT,
-): Typography {
-    val s = fontScale.multiplier
-    val isDot = fontOption == FontFamilyOption.NOTHING_DOT
-    val isLight = fontOption == FontFamilyOption.ULTRA_LIGHT
-    val family = when (fontOption) {
+fun resolveLauncherFontFamily(fontOption: FontFamilyOption): FontFamily =
+    when (fontOption) {
         FontFamilyOption.NOTHING_DOT -> NothingDotFontFamily
         FontFamilyOption.SANS_SERIF -> FontFamily.SansSerif
         FontFamilyOption.CONDENSED -> CondensedFontFamily
@@ -40,6 +34,15 @@ fun buildLauncherTypography(
         FontFamilyOption.SERIF -> FontFamily.Serif
         FontFamilyOption.ULTRA_LIGHT -> UltraLightFontFamily
     }
+
+fun buildLauncherTypography(
+    fontScale: FontSizeScale = FontSizeScale.MEDIUM,
+    fontOption: FontFamilyOption = FontFamilyOption.NOTHING_DOT,
+): Typography {
+    val s = fontScale.multiplier
+    val isDot = fontOption == FontFamilyOption.NOTHING_DOT
+    val isLight = fontOption == FontFamilyOption.ULTRA_LIGHT
+    val family = resolveLauncherFontFamily(fontOption)
 
     return Typography(
         displayLarge = TextStyle(

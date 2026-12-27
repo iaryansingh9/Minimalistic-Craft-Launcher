@@ -13,6 +13,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import com.minimalistic.craftlauncher.R
 import com.minimalistic.craftlauncher.data.local.NotificationDbHelper
+import com.minimalistic.craftlauncher.data.model.ActiveMediaSnapshot
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.ThemeMode
@@ -31,7 +32,7 @@ import kotlinx.coroutines.launch
  * - Detecting blocked apps and showing the "Ouch!" digital detox intercept
  * - Enforcing Mindful Launch Delay & Persistent In-App Time Reminders (resumes across Recents/reopens)
  * - Rendering selected-apps-only Floating Progress Bar (4 non-cutout styles) + reverse corner countdown
- * - Maintaining the optional Circular Camera-Hole Ring & Hub across apps (Always / Auto-Hide / Hidden)
+ * - Maintaining the calibrated Circular Camera-Hole Ring & Unified Hub across apps (Always / Auto-Hide / Hidden)
  * - Detecting & backing out of full-screen YouTube Shorts / Instagram Reels without false-triggering long videos
  * - Performing optional Double-Tap to Lock Screen and Swipe-Down Notifications actions
  */
@@ -45,7 +46,21 @@ class CraftAccessibilityService : AccessibilityService() {
     private var currentPrefs: LauncherPreferences = LauncherPreferences()
     private var currentForegroundPkg: String? = null
     private var currentForegroundLabel: String = ""
+
+    private val delayTracker = MindfulDelayCooldownTracker(gracePeriodMs = 180_000L)
+
+    private val isDelayOverlayShowing: Boolean
+        get() = delayTracker.isOverlayShowing
+
+    private fun isWithinAllowedGracePeriod(pkg: String, nowMs: Long = System.currentTimeMillis()): Boolean =
+        !delayTracker.shouldTriggerDelay(pkg, nowMs)
+
+    private fun resetDelayGracePeriod() {
+        delayTracker.lastAllowedPackage?.let { WellbeingRuntimeState.clearApproval(it) }
+        delayTracker.onReturnedToHome()
+    }
     private var cachedFilteredNotifCount: Int = 0
+    private var cachedMediaSnapshot: ActiveMediaSnapshot = ActiveMediaSnapshot()
     private var lastTickMs: Long = 0L
     private var lastReelsBlockMs: Long = 0L
     private var reminderTriggeredForSession: Boolean = false
@@ -69,7 +84,18 @@ class CraftAccessibilityService : AccessibilityService() {
         serviceScope.launch {
             NotificationDbHelper.getInstance(applicationContext).notifications.collectLatest { items ->
                 cachedFilteredNotifCount = items.size
-                refreshCameraOverlayIdleState(wakeOnAutoHide = false)
+                refreshCameraOverlayIdleState(wakeOnAutoHide = !currentPrefs.floatingProgressBar && currentPrefs.unifyDetailsIntoPunchHoleWhenBarOff && items.isNotEmpty())
+            }
+        }
+
+        serviceScope.launch {
+            WellbeingRuntimeState.activeMedia.collectLatest { media ->
+                cachedMediaSnapshot = media
+                refreshCameraOverlayIdleState(
+                    wakeOnAutoHide = !currentPrefs.floatingProgressBar &&
+                        currentPrefs.unifyDetailsIntoPunchHoleWhenBarOff &&
+                        media.hasMedia,
+                )
             }
         }
 
@@ -104,12 +130,19 @@ class CraftAccessibilityService : AccessibilityService() {
             eventPkg == applicationContext.packageName
         ) {
             val cls = event.className?.toString().orEmpty()
-            if (cls.contains("MainActivity") || rootInActiveWindow?.packageName?.toString() == applicationContext.packageName) {
+            if (cls.contains("MainActivity")) {
+                resetDelayGracePeriod()
                 stopSessionTracking()
                 // On launcher home screen Compose renders its own integrated interactive Camera Ring
                 overlayManager.hideCameraHoleRing()
                 return
             }
+            // Do not treat our own WindowManager overlays as leaving the active app
+            return
+        }
+
+        if (isDelayOverlayShowing || overlayManager.isDelayOverlayShowing()) {
+            return
         }
 
         // Ignore transient overlays (keyboards/IME, SystemUI shade, permission dialogs) so active app HUD continues seamlessly
@@ -120,6 +153,14 @@ class CraftAccessibilityService : AccessibilityService() {
         }
 
         if (resolvedPkg != null && !isTransientOverlayPackage(resolvedPkg)) {
+            if (isHomeScreenPackage(resolvedPkg)) {
+                resetDelayGracePeriod()
+                stopSessionTracking()
+                if (resolvedPkg == applicationContext.packageName) {
+                    overlayManager.hideCameraHoleRing()
+                }
+                return
+            }
             if (resolvedPkg != currentForegroundPkg &&
                 (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                     eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
@@ -140,7 +181,20 @@ class CraftAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun isHomeScreenPackage(pkg: String): Boolean {
+        if (pkg == applicationContext.packageName) return true
+        val homeIntent = android.content.Intent(android.content.Intent.ACTION_MAIN)
+            .addCategory(android.content.Intent.CATEGORY_HOME)
+        val defaultHomePkg = runCatching {
+            packageManager.resolveActivity(homeIntent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo
+                ?.packageName
+        }.getOrNull()
+        return pkg == defaultHomePkg
+    }
+
     private fun evaluateActiveWindowOnPreferenceUpdate() {
+        if (isDelayOverlayShowing || overlayManager.isDelayOverlayShowing()) return
         val activePkg = currentForegroundPkg ?: resolveActiveAppPackage()
         if (activePkg == null || activePkg == applicationContext.packageName || isTransientOverlayPackage(activePkg)) {
             if (activePkg == applicationContext.packageName) {
@@ -173,6 +227,7 @@ class CraftAccessibilityService : AccessibilityService() {
 
     private fun handleForegroundPackageChanged(pkg: String) {
         if (pkg == applicationContext.packageName || isTransientOverlayPackage(pkg)) return
+        if (isDelayOverlayShowing || overlayManager.isDelayOverlayShowing()) return
         if (pkg == currentForegroundPkg && tickerRunnable != null) return
 
         currentForegroundPkg = pkg
@@ -198,17 +253,20 @@ class CraftAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 2. Check Mindful Launch Delay if app is monitored and not just approved
+        // 2. Check Mindful Launch Delay if app is monitored and not already allowed in grace period
         if (currentPrefs.mindfulLaunchDelayEnabled &&
             pkg in currentPrefs.mindfulMonitoredPackages &&
+            !isWithinAllowedGracePeriod(pkg) &&
             !WellbeingRuntimeState.isTemporarilyApproved(pkg) &&
             overlayManager.canShowOverlay()
         ) {
+            delayTracker.onOverlayShown()
             overlayManager.hideFloatingProgressBar()
             overlayManager.showMindfulDelayDialog(
                 appLabel = label,
                 delaySeconds = currentPrefs.mindfulDelaySeconds,
                 onComplete = {
+                    delayTracker.onOverlayCompleted(pkg)
                     WellbeingRuntimeState.approveTemporaryAccess(
                         pkg,
                         durationMs = currentPrefs.reminderIntervalMinutes * 60_000L + 60_000L,
@@ -216,8 +274,11 @@ class CraftAccessibilityService : AccessibilityService() {
                     startInAppReminderSession(pkg, label)
                 },
                 onClose = {
+                    delayTracker.onOverlayClosedByUser()
+                    currentForegroundPkg = null
                     performGlobalAction(GLOBAL_ACTION_HOME)
                 },
+                packageName = pkg,
             )
             return
         }
@@ -258,6 +319,9 @@ class CraftAccessibilityService : AccessibilityService() {
                     overlayManager.hideFloatingProgressBar()
                     return
                 }
+                if (isDelayOverlayShowing || overlayManager.isDelayOverlayShowing()) {
+                    return
+                }
                 val activeWindowPkg = resolveActiveAppPackage()
                 if (activeWindowPkg == applicationContext.packageName) {
                     stopSessionTracking()
@@ -291,6 +355,12 @@ class CraftAccessibilityService : AccessibilityService() {
                 }
 
                 val remainingMs = (limitMs - totalElapsed).coerceAtLeast(0L)
+                val unifyInHole = !currentPrefs.floatingProgressBar && currentPrefs.unifyDetailsIntoPunchHoleWhenBarOff
+                val unifiedTimerNotice = if (unifyInHole) {
+                    "$label · ${LauncherUtils.formatElapsedMmSs(remainingMs)} left"
+                } else {
+                    null
+                }
                 overlayManager.updateCameraHoleRing(
                     visibility = currentPrefs.cameraRingVisibility,
                     accentArgb = accentColor,
@@ -301,6 +371,11 @@ class CraftAccessibilityService : AccessibilityService() {
                     batteryPercent = readBatteryPercent(),
                     filteredNotificationsCount = cachedFilteredNotifCount,
                     wakeOnAutoHide = firstTick,
+                    offsetXDp = currentPrefs.cameraRingOffsetX,
+                    offsetYDp = currentPrefs.cameraRingOffsetY,
+                    scale = currentPrefs.cameraRingScale,
+                    mediaSummary = formatActiveMediaSummary(),
+                    unifiedNotice = unifiedTimerNotice,
                 )
                 firstTick = false
 
@@ -382,6 +457,7 @@ class CraftAccessibilityService : AccessibilityService() {
             onExtend = {
                 WellbeingRuntimeState.resetSessionElapsedMs(pkg)
                 reminderTriggeredForSession = false
+                delayTracker.onOverlayCompleted(pkg)
                 WellbeingRuntimeState.approveTemporaryAccess(
                     pkg,
                     durationMs = currentPrefs.reminderIntervalMinutes * 60_000L + 60_000L,
@@ -476,7 +552,26 @@ class CraftAccessibilityService : AccessibilityService() {
         if (showBanner) {
             val toastText = getString(R.string.short_videos_blocked_toast)
             if (overlayManager.canShowOverlay()) {
-                overlayManager.showFloatingBanner(toastText)
+                if (!currentPrefs.floatingProgressBar && currentPrefs.unifyDetailsIntoPunchHoleWhenBarOff) {
+                    overlayManager.updateCameraHoleRing(
+                        visibility = currentPrefs.cameraRingVisibility,
+                        accentArgb = resolveThemeAccentArgb(currentPrefs),
+                        isPureBlack = isPureBlackTheme(currentPrefs),
+                        activeLabel = currentForegroundLabel.ifBlank { null },
+                        remainingText = null,
+                        progressFraction = 0f,
+                        batteryPercent = readBatteryPercent(),
+                        filteredNotificationsCount = cachedFilteredNotifCount,
+                        wakeOnAutoHide = true,
+                        offsetXDp = currentPrefs.cameraRingOffsetX,
+                        offsetYDp = currentPrefs.cameraRingOffsetY,
+                        scale = currentPrefs.cameraRingScale,
+                        mediaSummary = formatActiveMediaSummary(),
+                        unifiedNotice = toastText,
+                    )
+                } else {
+                    overlayManager.showFloatingBanner(toastText)
+                }
             } else {
                 mainHandler.post {
                     Toast.makeText(applicationContext, toastText, Toast.LENGTH_SHORT).show()
@@ -579,6 +674,12 @@ class CraftAccessibilityService : AccessibilityService() {
             overlayManager.hideCameraHoleRing()
             return
         }
+        val unifyInHole = !currentPrefs.floatingProgressBar && currentPrefs.unifyDetailsIntoPunchHoleWhenBarOff
+        val unifiedNotice = if (unifyInHole && cachedFilteredNotifCount > 0) {
+            "$cachedFilteredNotifCount notification(s) filtered"
+        } else {
+            null
+        }
         overlayManager.updateCameraHoleRing(
             visibility = currentPrefs.cameraRingVisibility,
             accentArgb = resolveThemeAccentArgb(currentPrefs),
@@ -589,7 +690,23 @@ class CraftAccessibilityService : AccessibilityService() {
             batteryPercent = readBatteryPercent(),
             filteredNotificationsCount = cachedFilteredNotifCount,
             wakeOnAutoHide = wakeOnAutoHide,
+            offsetXDp = currentPrefs.cameraRingOffsetX,
+            offsetYDp = currentPrefs.cameraRingOffsetY,
+            scale = currentPrefs.cameraRingScale,
+            mediaSummary = formatActiveMediaSummary(),
+            unifiedNotice = unifiedNotice,
         )
+    }
+
+    private fun formatActiveMediaSummary(): String? {
+        if (!cachedMediaSnapshot.hasMedia) return null
+        val stateTag = if (cachedMediaSnapshot.isPlaying) "Playing" else "Paused"
+        val artistPart = if (cachedMediaSnapshot.artist.isNotBlank()) {
+            " — ${cachedMediaSnapshot.artist}"
+        } else {
+            ""
+        }
+        return "$stateTag · ${cachedMediaSnapshot.title}$artistPart"
     }
 
     private fun resolveThemeAccentArgb(prefs: LauncherPreferences): Int {

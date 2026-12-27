@@ -299,4 +299,77 @@ object LocalRecordsCodec {
                 )
             }
     }
+
+    fun encodeStringMap(map: Map<String, String>): String =
+        map.entries
+            .filter { it.key.isNotBlank() && it.value.isNotBlank() }
+            .sortedBy { it.key }
+            .joinToString(RECORD_SEP) { (k, v) -> "${enc(k)}$FIELD_SEP${enc(v)}" }
+
+    fun decodeStringMap(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val result = LinkedHashMap<String, String>()
+        raw.split(RECORD_SEP).forEach { line ->
+            val parts = line.split(FIELD_SEP)
+            if (parts.size == 2) {
+                val k = dec(parts[0])
+                val v = dec(parts[1])
+                if (k.isNotBlank() && v.isNotBlank()) {
+                    result[k] = v
+                }
+            }
+        }
+        return result
+    }
+
+    fun encodeAppIconOverrides(map: Map<String, com.minimalistic.craftlauncher.data.model.AppIconOverride>): String =
+        map.entries
+            .filter { it.key.isNotBlank() }
+            .sortedBy { it.key }
+            .joinToString(RECORD_SEP) { (k, v) -> "${enc(k)}$FIELD_SEP${v.name}" }
+
+    fun decodeAppIconOverrides(raw: String?): Map<String, com.minimalistic.craftlauncher.data.model.AppIconOverride> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val result = LinkedHashMap<String, com.minimalistic.craftlauncher.data.model.AppIconOverride>()
+        raw.split(RECORD_SEP).forEach { line ->
+            val parts = line.split(FIELD_SEP)
+            if (parts.size == 2) {
+                val k = dec(parts[0])
+                val v = runCatching {
+                    com.minimalistic.craftlauncher.data.model.AppIconOverride.valueOf(parts[1].trim())
+                }.getOrNull()
+                if (k.isNotBlank() && v != null) {
+                    result[k] = v
+                }
+            }
+        }
+        return result
+    }
+
+    fun encodeAppFolders(folders: List<com.minimalistic.craftlauncher.data.model.AppFolderRecord>): String =
+        folders.joinToString(RECORD_SEP) { f ->
+            val pkgs = f.packageNames.filter { it.isNotBlank() }.distinct().joinToString(LIST_SEP) { enc(it) }
+            listOf(enc(f.id), enc(f.name), pkgs).joinToString(FIELD_SEP)
+        }
+
+    fun decodeAppFolders(raw: String?): List<com.minimalistic.craftlauncher.data.model.AppFolderRecord> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(RECORD_SEP).mapNotNull { line ->
+            val parts = line.split(FIELD_SEP)
+            if (parts.size < 2) return@mapNotNull null
+            val id = dec(parts[0])
+            val name = dec(parts[1])
+            if (id.isBlank() || name.isBlank()) return@mapNotNull null
+            val pkgs = if (parts.size >= 3 && parts[2].isNotBlank()) {
+                parts[2].split(LIST_SEP).map { dec(it.trim()) }.filter { it.isNotBlank() }.distinct()
+            } else {
+                emptyList()
+            }
+            com.minimalistic.craftlauncher.data.model.AppFolderRecord(
+                id = id,
+                name = name,
+                packageNames = pkgs,
+            )
+        }
+    }
 }

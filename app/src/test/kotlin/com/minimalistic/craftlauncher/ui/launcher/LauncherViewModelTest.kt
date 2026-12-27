@@ -1,5 +1,7 @@
 package com.minimalistic.craftlauncher.ui.launcher
 
+import com.minimalistic.craftlauncher.data.model.AppFolderRecord
+import com.minimalistic.craftlauncher.data.model.AppIconOverride
 import com.minimalistic.craftlauncher.data.model.AppInfo
 import com.minimalistic.craftlauncher.data.model.BlockedAppEntry
 import com.minimalistic.craftlauncher.data.model.BlockingSchedule
@@ -9,16 +11,27 @@ import com.minimalistic.craftlauncher.data.model.ChargingAnimationStyle
 import com.minimalistic.craftlauncher.data.model.ClockFormat
 import com.minimalistic.craftlauncher.data.model.ClockRingShape
 import com.minimalistic.craftlauncher.data.model.ClockStyle
+import com.minimalistic.craftlauncher.data.model.ClockWeightOption
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
 import com.minimalistic.craftlauncher.data.model.DrawerLayoutMode
+import com.minimalistic.craftlauncher.data.model.DrawerSearchPlacement
+import com.minimalistic.craftlauncher.data.model.FavoritesDisplayMode
 import com.minimalistic.craftlauncher.data.model.FloatingBarStyle
+import com.minimalistic.craftlauncher.data.model.FolderDrawerPlacement
+import com.minimalistic.craftlauncher.data.model.FolderIconStyle
+import com.minimalistic.craftlauncher.data.model.FolderOpenStyle
 import com.minimalistic.craftlauncher.data.model.FontFamilyOption
 import com.minimalistic.craftlauncher.data.model.FontSizeScale
 import com.minimalistic.craftlauncher.data.model.GestureAction
 import com.minimalistic.craftlauncher.data.model.HabitEntry
 import com.minimalistic.craftlauncher.data.model.HomeRingMode
+import com.minimalistic.craftlauncher.data.model.HomeSearchPlacement
 import com.minimalistic.craftlauncher.data.model.HostedWidgetRecord
+import com.minimalistic.craftlauncher.data.model.IconPackMode
 import com.minimalistic.craftlauncher.data.model.LauncherPreferences
+import com.minimalistic.craftlauncher.data.model.QuickButtonAction
+import com.minimalistic.craftlauncher.data.model.SearchBarMode
+import com.minimalistic.craftlauncher.data.model.SearchEngine
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.TimeOverAction
 import com.minimalistic.craftlauncher.data.model.WallpaperPreset
@@ -368,6 +381,86 @@ class LauncherViewModelTest {
 
         viewModel.requestUninstall(userApp)
         assertEquals("com.notes", appsRepo.lastUninstalledPackage)
+    }
+
+    @Test
+    fun v240Features_renamesFoldersAppLockSearchIconsAndPunchHoleWorkCleanly() = runTest {
+        val mail = app("Gmail", "com.mail")
+        val cam = app("Camera", "com.cam")
+        val appsRepo = FakeAppsRepository(initialApps = listOf(mail, cam))
+        val prefsRepo = FakePreferencesRepository(LauncherPreferences(onboardingCompleted = true))
+        val viewModel = LauncherViewModel(appsRepo, prefsRepo)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        // Rename & revert app
+        viewModel.setAppRename("com.mail", "Inbox Zero")
+        assertEquals("Inbox Zero", viewModel.uiState.value.visibleDrawerApps.first { it.packageName == "com.mail" }.label)
+        viewModel.setAppRename("com.mail", null)
+        assertEquals("Gmail", viewModel.uiState.value.visibleDrawerApps.first { it.packageName == "com.mail" }.label)
+
+        // Folders + Folder styles
+        viewModel.upsertFolder(AppFolderRecord("f1", "Comm", listOf("com.mail")))
+        viewModel.setFolderPlacement(FolderDrawerPlacement.SORTED_WITH_APPS)
+        viewModel.setFolderIconStyle(FolderIconStyle.OUTLINE_FOLDER)
+        viewModel.setFolderOpenStyle(FolderOpenStyle.EXPANDED_CARD)
+        assertEquals(1, viewModel.uiState.value.activeFolders.size)
+
+        // App Lock + PIN verification
+        viewModel.setAppLockPin("1234")
+        viewModel.toggleLockedApp("com.mail")
+        viewModel.launchApp(mail)
+        assertEquals("com.mail", viewModel.uiState.value.pendingLockedApp?.packageName)
+        assertNull(appsRepo.lastLaunchedPackage)
+        assertFalse(viewModel.verifyAppLockPin("9999"))
+        assertTrue(viewModel.verifyAppLockPin("1234"))
+        assertNull(viewModel.uiState.value.pendingLockedApp)
+        assertEquals("com.mail", appsRepo.lastLaunchedPackage)
+
+        viewModel.setHideLockedAppsInDrawer(true)
+        assertFalse(viewModel.uiState.value.visibleDrawerApps.any { it.packageName == "com.mail" })
+
+        // Appearance, Clock, Search, Punch-Hole, Alphabet Rail & Badges
+        viewModel.setIconPackMode(IconPackMode.FORCE_OUTLINE)
+        viewModel.setForceOutlineIcons(true)
+        viewModel.setClockStyle(ClockStyle.OUTLINE_BOLD)
+        viewModel.setClockWeight(ClockWeightOption.BOLD)
+        viewModel.setClockHidden(false)
+        viewModel.setClockPosition(0.12f, -0.08f)
+        viewModel.setHomeFontSizeMultiplier(1.15f)
+        viewModel.setDrawerFontSizeMultiplier(0.95f)
+        viewModel.setHideStatusBarOnHome(true)
+        viewModel.setHideNavBarOnHome(true)
+        viewModel.setSearchBarMode(SearchBarMode.ASK_GEMINI)
+        viewModel.setSearchEngine(SearchEngine.BRAVE)
+        viewModel.setHomeSearchPlacement(HomeSearchPlacement.BOTTOM_REPLACE_APPS)
+        viewModel.setDrawerSearchPlacement(DrawerSearchPlacement.BOTTOM)
+        viewModel.setCameraRingAlignment(12, -4, 1.35f)
+        viewModel.setUnifyDetailsIntoPunchHoleWhenBarOff(true)
+        viewModel.setAlphabetRailBothSides(true)
+        viewModel.setShowAlphabetBarOnHome(true)
+        viewModel.setAlphabetBarPosition(0.72f)
+        viewModel.setQuickButtonAction(QuickButtonAction.WIDGETS_DRAWER)
+        viewModel.setDrawerLayoutMode(DrawerLayoutMode.OPEN_AZ_SECTIONS)
+        viewModel.openWidgetsDrawer(focusSearch = true)
+
+        val p = viewModel.uiState.value.preferences
+        assertEquals(IconPackMode.FORCE_OUTLINE, p.iconPackMode)
+        assertTrue(p.forceOutlineIcons)
+        assertEquals(ClockStyle.OUTLINE_BOLD, p.clockStyle)
+        assertEquals(0.12f, p.clockOffsetXFraction, 0.01f)
+        assertEquals(SearchBarMode.ASK_GEMINI, p.searchBarMode)
+        assertEquals(SearchEngine.BRAVE, p.searchEngine)
+        assertEquals(HomeSearchPlacement.BOTTOM_REPLACE_APPS, p.homeSearchPlacement)
+        assertEquals(DrawerSearchPlacement.BOTTOM, p.drawerSearchPlacement)
+        assertEquals(12, p.cameraRingOffsetX)
+        assertEquals(-4, p.cameraRingOffsetY)
+        assertEquals(1.35f, p.cameraRingScale, 0.01f)
+        assertTrue(p.alphabetRailBothSides)
+        assertTrue(p.showAlphabetBarOnHome)
+        assertEquals(0.72f, p.alphabetBarPosition, 0.01f)
+        assertTrue(viewModel.uiState.value.isWidgetsDrawerOpen)
     }
 
     private fun app(
@@ -847,6 +940,232 @@ private class FakePreferencesRepository(
 
     override suspend fun setFloatingBarStyle(style: FloatingBarStyle) {
         state.value = state.value.copy(floatingBarStyle = style)
+    }
+
+    override suspend fun setPinnedPackagesOrder(orderedPackages: List<String>) {
+        state.value = state.value.copy(pinnedPackages = orderedPackages.distinct())
+    }
+
+    override suspend fun setDimWallpaperAmount(dimAmount: Float) {
+        state.value = state.value.copy(dimWallpaperAmount = dimAmount.coerceIn(0f, 0.85f))
+    }
+
+    override suspend fun setHideStatusBarOnHome(hide: Boolean) {
+        state.value = state.value.copy(hideStatusBarOnHome = hide)
+    }
+
+    override suspend fun setHideNavBarOnHome(hide: Boolean) {
+        state.value = state.value.copy(hideNavBarOnHome = hide)
+    }
+
+    override suspend fun setIconPackMode(mode: IconPackMode) {
+        state.value = state.value.copy(iconPackMode = mode)
+    }
+
+    override suspend fun setForceOutlineIcons(force: Boolean) {
+        state.value = state.value.copy(forceOutlineIcons = force)
+    }
+
+    override suspend fun setAppRename(packageName: String, customName: String?) {
+        val next = state.value.renamedApps.toMutableMap()
+        if (customName.isNullOrBlank()) next.remove(packageName) else next[packageName] = customName.trim()
+        state.value = state.value.copy(renamedApps = next)
+    }
+
+    override suspend fun setAppIconOverride(packageName: String, override: AppIconOverride) {
+        val next = state.value.customAppIconOverrides.toMutableMap()
+        if (override == AppIconOverride.FOLLOW_PACK) next.remove(packageName) else next[packageName] = override
+        state.value = state.value.copy(customAppIconOverrides = next)
+    }
+
+    override suspend fun upsertFolder(folder: AppFolderRecord) {
+        val next = state.value.appFolders.filterNot { it.id == folder.id } + folder
+        state.value = state.value.copy(appFolders = next)
+    }
+
+    override suspend fun deleteFolder(folderId: String) {
+        state.value = state.value.copy(appFolders = state.value.appFolders.filterNot { it.id == folderId })
+    }
+
+    override suspend fun setFolderPlacement(placement: FolderDrawerPlacement) {
+        state.value = state.value.copy(folderPlacement = placement)
+    }
+
+    override suspend fun setFolderIconStyle(style: FolderIconStyle) {
+        state.value = state.value.copy(folderIconStyle = style)
+    }
+
+    override suspend fun setFolderOpenStyle(style: FolderOpenStyle) {
+        state.value = state.value.copy(folderOpenStyle = style)
+    }
+
+    override suspend fun toggleLockedApp(packageName: String) {
+        val cur = state.value.lockedPackages
+        state.value = state.value.copy(
+            lockedPackages = if (packageName in cur) cur - packageName else cur + packageName,
+        )
+    }
+
+    override suspend fun setAppLockPinHash(pinHash: String) {
+        state.value = state.value.copy(appLockPinHash = pinHash)
+    }
+
+    override suspend fun setUseBiometricAppLock(enabled: Boolean) {
+        state.value = state.value.copy(useBiometricAppLock = enabled)
+    }
+
+    override suspend fun setHideLockedAppsInDrawer(hide: Boolean) {
+        state.value = state.value.copy(hideLockedAppsInDrawer = hide)
+    }
+
+    override suspend fun setHomeFontSizeMultiplier(multiplier: Float) {
+        state.value = state.value.copy(homeFontSizeMultiplier = multiplier.coerceIn(0.8f, 1.4f))
+    }
+
+    override suspend fun setDrawerFontSizeMultiplier(multiplier: Float) {
+        state.value = state.value.copy(drawerFontSizeMultiplier = multiplier.coerceIn(0.8f, 1.4f))
+    }
+
+    override suspend fun setClockWeight(weight: ClockWeightOption) {
+        state.value = state.value.copy(clockWeight = weight)
+    }
+
+    override suspend fun setClockFontFamily(fontFamily: FontFamilyOption?) {
+        state.value = state.value.copy(clockFontFamily = fontFamily)
+    }
+
+    override suspend fun setClockHidden(hidden: Boolean) {
+        state.value = state.value.copy(clockHidden = hidden)
+    }
+
+    override suspend fun setClockPosition(offsetXFraction: Float, offsetYFraction: Float) {
+        state.value = state.value.copy(
+            clockOffsetXFraction = offsetXFraction.coerceIn(-0.26f, 0.26f),
+            clockOffsetYFraction = offsetYFraction.coerceIn(-0.18f, 0.22f),
+        )
+    }
+
+    override suspend fun setSearchBarMode(mode: SearchBarMode) {
+        state.value = state.value.copy(searchBarMode = mode)
+    }
+
+    override suspend fun setSearchEngine(engine: SearchEngine) {
+        state.value = state.value.copy(searchEngine = engine)
+    }
+
+    override suspend fun setHomeSearchPlacement(placement: HomeSearchPlacement) {
+        state.value = state.value.copy(homeSearchPlacement = placement)
+    }
+
+    override suspend fun setDrawerSearchPlacement(placement: DrawerSearchPlacement) {
+        state.value = state.value.copy(drawerSearchPlacement = placement)
+    }
+
+    override suspend fun setSearchContactsEnabled(enabled: Boolean) {
+        state.value = state.value.copy(searchContactsEnabled = enabled)
+    }
+
+    override suspend fun setSearchFilesEnabled(enabled: Boolean) {
+        state.value = state.value.copy(searchFilesEnabled = enabled)
+    }
+
+    override suspend fun setSearchShortcutsEnabled(enabled: Boolean) {
+        state.value = state.value.copy(searchShortcutsEnabled = enabled)
+    }
+
+    override suspend fun setSearchWebEnabled(enabled: Boolean) {
+        state.value = state.value.copy(searchWebEnabled = enabled)
+    }
+
+    override suspend fun setShowHomeFavorites(show: Boolean) {
+        state.value = state.value.copy(showHomeFavorites = show)
+    }
+
+    override suspend fun setFavoritesDisplayMode(mode: FavoritesDisplayMode) {
+        state.value = state.value.copy(favoritesDisplayMode = mode)
+    }
+
+    override suspend fun setFavoritesPosition(offsetXFraction: Float, offsetYFraction: Float) {
+        state.value = state.value.copy(
+            favoritesOffsetXFraction = offsetXFraction.coerceIn(-0.15f, 0.65f),
+            favoritesOffsetYFraction = offsetYFraction.coerceIn(-0.20f, 0.60f),
+        )
+    }
+
+    override suspend fun setShowMediaWidgetOnHome(show: Boolean) {
+        state.value = state.value.copy(showMediaWidgetOnHome = show)
+    }
+
+    override suspend fun setShowHomeNotificationBanner(show: Boolean) {
+        state.value = state.value.copy(showHomeNotificationBanner = show)
+    }
+
+    override suspend fun setShowQuickChipsOnHome(show: Boolean) {
+        state.value = state.value.copy(showQuickChipsOnHome = show)
+    }
+
+    override suspend fun setShowWidgetCarouselOnHome(show: Boolean) {
+        state.value = state.value.copy(showWidgetCarouselOnHome = show)
+    }
+
+    override suspend fun setShowCalendarStripOnHome(show: Boolean) {
+        state.value = state.value.copy(showCalendarStripOnHome = show)
+    }
+
+    override suspend fun setDisplayedCalendarIds(ids: Set<String>) {
+        state.value = state.value.copy(displayedCalendarIds = ids)
+    }
+
+    override suspend fun setWidgetsInSwipeUpDrawerOnly(only: Boolean) {
+        state.value = state.value.copy(widgetsInSwipeUpDrawerOnly = only)
+    }
+
+    override suspend fun setQuickButtonAction(action: QuickButtonAction) {
+        state.value = state.value.copy(quickButtonAction = action)
+    }
+
+    override suspend fun setAlphabetRailBothSides(bothSides: Boolean) {
+        state.value = state.value.copy(alphabetRailBothSides = bothSides)
+    }
+
+    override suspend fun setShowAlphabetBarOnHome(show: Boolean) {
+        state.value = state.value.copy(showAlphabetBarOnHome = show)
+    }
+
+    override suspend fun setAlphabetBarPosition(position: Float) {
+        state.value = state.value.copy(alphabetBarPosition = position.coerceIn(0f, 1f))
+    }
+
+    override suspend fun setCameraRingAlignment(offsetX: Int, offsetY: Int, scale: Float) {
+        state.value = state.value.copy(
+            cameraRingOffsetX = offsetX.coerceIn(-90, 90),
+            cameraRingOffsetY = offsetY.coerceIn(-24, 80),
+            cameraRingScale = scale.coerceIn(0.65f, 1.85f),
+        )
+    }
+
+    override suspend fun setUnifyDetailsIntoPunchHoleWhenBarOff(unify: Boolean) {
+        state.value = state.value.copy(unifyDetailsIntoPunchHoleWhenBarOff = unify)
+    }
+
+    override suspend fun setShowNotificationBadges(show: Boolean) {
+        state.value = state.value.copy(showNotificationBadges = show)
+    }
+
+    override suspend fun setShowBadgesOnFavorites(show: Boolean) {
+        state.value = state.value.copy(showBadgesOnFavorites = show)
+    }
+
+    override suspend fun setShowBadgesOnFolders(show: Boolean) {
+        state.value = state.value.copy(showBadgesOnFolders = show)
+    }
+
+    override suspend fun setShowBadgesOnAppList(show: Boolean) {
+        state.value = state.value.copy(showBadgesOnAppList = show)
+    }
+
+    override suspend fun setAppLanguageTag(languageTag: String) {
+        state.value = state.value.copy(appLanguageTag = languageTag.trim())
     }
 
     override suspend fun resetPreferences() {
