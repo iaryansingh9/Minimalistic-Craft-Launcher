@@ -13,6 +13,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -64,8 +66,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -149,6 +153,7 @@ fun AppDrawerSheet(
     onOpenWidgetsDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
     onClose: () -> Unit,
+    openOrigin: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -156,19 +161,16 @@ fun AppDrawerSheet(
     val coroutineScope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val closeSwipeThresholdPx = with(density) { 44.dp.toPx() }
+    val railExclusionPx = with(density) { 40.dp.toPx() }
 
     var activeRailLetter by remember { mutableStateOf<String?>(null) }
     var openSheetFolder by remember { mutableStateOf<AppFolderRecord?>(null) }
     var expandedFolderIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val appsByPkg = remember(allVisibleApps) { allVisibleApps.associateBy { it.packageName } }
-    val visibleFolders = remember(folders, searchQuery, appsByPkg) {
-        val q = searchQuery.trim().lowercase()
-        folders.filter { folder ->
-            folder.packageNames.any { it in appsByPkg } &&
-                (q.isEmpty() || folder.name.lowercase().contains(q))
-        }
-    }
+    val visibleFolders = remember { emptyList<AppFolderRecord>() }
 
     val entriesForMainList = remember(filteredApps, visibleFolders, preferences.folderPlacement, searchQuery) {
         if (searchQuery.isBlank() && preferences.folderPlacement == FolderDrawerPlacement.SORTED_WITH_APPS) {
@@ -282,6 +284,47 @@ fun AppDrawerSheet(
         modifier = modifier
             .fillMaxSize()
             .background(launcherBackdropColor())
+            .pointerInput(openOrigin, closeSwipeThresholdPx, preferences.drawerLayoutMode, preferences.alphabetRailBothSides) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial,
+                    )
+                    if (down.position.x >= size.width - railExclusionPx) return@awaitEachGesture
+                    if (preferences.alphabetRailBothSides && down.position.x <= railExclusionPx) return@awaitEachGesture
+
+                    val pointerId = down.id
+                    val startPos = down.position
+                    val isGrid = preferences.drawerLayoutMode == DrawerLayoutMode.GRID_COLUMNS
+                    val wasAtTopAtDown = if (isGrid) !gridState.canScrollBackward else !listState.canScrollBackward
+                    val wasAtBottomAtDown = if (isGrid) !gridState.canScrollForward else !listState.canScrollForward
+
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                        if (!change.pressed) break
+
+                        val dx = change.position.x - startPos.x
+                        val dy = change.position.y - startPos.y
+                        val shouldClose = when (openOrigin) {
+                            -1 -> dx < -closeSwipeThresholdPx && abs(dx) > abs(dy) * 1.15f
+                            1 -> dx > closeSwipeThresholdPx && abs(dx) > abs(dy) * 1.15f
+                            -2 -> wasAtBottomAtDown && dy < -closeSwipeThresholdPx && abs(dy) > abs(dx) * 1.15f
+                            else -> wasAtTopAtDown && dy > closeSwipeThresholdPx && abs(dy) > abs(dx) * 1.15f
+                        }
+                        if (shouldClose) {
+                            event.changes.forEach { it.consume() }
+                            onClose()
+                            while (true) {
+                                val tail = awaitPointerEvent(PointerEventPass.Initial)
+                                tail.changes.forEach { it.consume() }
+                                if (tail.changes.none { it.pressed }) break
+                            }
+                            break
+                        }
+                    }
+                }
+            }
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
@@ -299,7 +342,7 @@ fun AppDrawerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.Start,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -311,34 +354,6 @@ fun AppDrawerSheet(
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        onClick = onOpenWidgetsDrawer,
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Text(
-                            text = "WIDGETS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                    Surface(
-                        onClick = onClose,
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Text(
-                            text = "HOME",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                }
             }
 
             if (preferences.drawerSearchPlacement == DrawerSearchPlacement.TOP) {

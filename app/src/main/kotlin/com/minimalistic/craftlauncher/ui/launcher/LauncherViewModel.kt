@@ -975,8 +975,8 @@ class LauncherViewModel(
             preferencesRepository.setPhoneShortcutPackage(LauncherPreferences.SHORTCUT_DISABLED)
             preferencesRepository.setCameraShortcutPackage(LauncherPreferences.SHORTCUT_DISABLED)
             preferencesRepository.setClockHidden(true)
-            preferencesRepository.setUnifyDetailsIntoPunchHoleWhenBarOff(true)
-            _events.tryEmit(LauncherEvent.ShowMessage("Blank Home canvas enabled. Punch-hole opens Music, Timer, Alarm & Stopwatch on tap."))
+            preferencesRepository.setUnifyDetailsIntoPunchHoleWhenBarOff(false)
+            _events.tryEmit(LauncherEvent.ShowMessage("Blank Home canvas enabled."))
         } else {
             preferencesRepository.setClockHidden(false)
             preferencesRepository.setShowHomeFavorites(true)
@@ -984,7 +984,7 @@ class LauncherViewModel(
             preferencesRepository.setQuickButtonAction(QuickButtonAction.DRAWER)
             preferencesRepository.setPhoneShortcutPackage(LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT)
             preferencesRepository.setCameraShortcutPackage(LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT)
-            _events.tryEmit(LauncherEvent.ShowMessage("Minimal Home layout restored (Music stays inside Punch-Hole popup)."))
+            _events.tryEmit(LauncherEvent.ShowMessage("Minimal Home layout restored."))
         }
     }
     fun setShowWidgetCarouselOnHome(show: Boolean) = viewModelScope.launch { preferencesRepository.setShowWidgetCarouselOnHome(show) }

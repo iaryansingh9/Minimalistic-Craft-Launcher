@@ -34,7 +34,6 @@ enum class FontSizeScale(val multiplier: Float, val label: String) {
 }
 
 enum class FontFamilyOption(val label: String) {
-    NOTHING_DOT("Nothing Dot (5×7)"),
     SANS_SERIF("Minimal Sans"),
     CONDENSED("Sleek Condensed"),
     MONOSPACE("Technical Mono"),
@@ -83,7 +82,7 @@ data class LauncherPreferences(
     val hideLockedAppsInDrawer: Boolean = false,
     // Typography & Clock
     val fontSizeScale: FontSizeScale = FontSizeScale.MEDIUM,
-    val fontFamily: FontFamilyOption = FontFamilyOption.NOTHING_DOT,
+    val fontFamily: FontFamilyOption = FontFamilyOption.SANS_SERIF,
     val homeFontSizeMultiplier: Float = 1.0f,
     val drawerFontSizeMultiplier: Float = 1.0f,
     val clockFormat: ClockFormat = ClockFormat.SYSTEM,
@@ -120,14 +119,14 @@ data class LauncherPreferences(
     val favoritesOffsetXFraction: Float = 0f,
     val favoritesOffsetYFraction: Float = 0f,
     val showMediaWidgetOnHome: Boolean = false,
-    val showHomeNotificationBanner: Boolean = true,
-    val showQuickChipsOnHome: Boolean = true,
+    val showHomeNotificationBanner: Boolean = false,
+    val showQuickChipsOnHome: Boolean = false,
     val showWidgetCarouselOnHome: Boolean = false,
     val showCalendarStripOnHome: Boolean = false,
     val displayedCalendarIds: Set<String> = emptySet(),
     val widgetsInSwipeUpDrawerOnly: Boolean = false,
     val quickButtonAction: QuickButtonAction = QuickButtonAction.DRAWER,
-    // Alphabet Rail Settings (strictly no Left-hand mode)
+    // Alphabet Rail Settings (Drawer only)
     val alphabetRailBothSides: Boolean = false,
     val showAlphabetBarOnHome: Boolean = false,
     val alphabetBarPosition: Float = 0.5f,
@@ -142,12 +141,12 @@ data class LauncherPreferences(
     val swipeLeftGesture: GestureAction = GestureAction.none(),
     val swipeRightGesture: GestureAction = GestureAction.none(),
     val doubleTapToLock: Boolean = true,
-    // Punch-Hole Display & Floating Bar Unification
-    val cameraRingVisibility: CameraRingVisibility = CameraRingVisibility.AUTO_HIDE,
+    // Punch-Hole disabled permanently
+    val cameraRingVisibility: CameraRingVisibility = CameraRingVisibility.HIDDEN,
     val cameraRingOffsetX: Int = 0,
     val cameraRingOffsetY: Int = 0,
     val cameraRingScale: Float = 1.0f,
-    val unifyDetailsIntoPunchHoleWhenBarOff: Boolean = true,
+    val unifyDetailsIntoPunchHoleWhenBarOff: Boolean = false,
     // Mindful Launch Delay / In-App Time Reminder
     val inAppReminderActive: Boolean = true,
     val floatingProgressBar: Boolean = true,

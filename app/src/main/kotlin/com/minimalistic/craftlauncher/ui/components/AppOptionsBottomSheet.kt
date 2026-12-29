@@ -189,11 +189,6 @@ fun AppOptionsBottomSheet(
                 onClick = onTogglePin,
             )
             SheetOptionRow(
-                iconRes = R.drawable.ic_plus,
-                label = "Add to folder",
-                onClick = { subDialog = AppMenuSubDialog.ADD_TO_FOLDER },
-            )
-            SheetOptionRow(
                 iconRes = R.drawable.ic_sparkle,
                 label = "Rename",
                 onClick = { subDialog = AppMenuSubDialog.RENAME },

@@ -3,6 +3,8 @@ package com.minimalistic.craftlauncher.ui.widgets
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -33,7 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +58,7 @@ import com.minimalistic.craftlauncher.ui.components.OutlinedPillButton
 import com.minimalistic.craftlauncher.ui.components.UnifiedSearchExtrasSection
 import com.minimalistic.craftlauncher.ui.theme.launcherBackdropColor
 import com.minimalistic.craftlauncher.util.AppWidgetHostManager
+import kotlin.math.abs
 
 /**
  * Swipe-Up Widgets & Search Drawer opening cleanly from bottom to top:
@@ -93,10 +99,14 @@ fun WidgetsBottomDrawerSheet(
     onBuiltInWidgetDimensionsChange: (BuiltInWidgetType, Float, Int) -> Unit,
     onHostedWidgetDimensionsChange: (Int, Float, Int) -> Unit,
     onClose: () -> Unit,
+    openOrigin: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val searchFocusRequester = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
     var editingWidgetKey by remember { mutableStateOf<String?>(null) }
+    val closeSwipeThresholdPx = with(density) { 44.dp.toPx() }
 
     LaunchedEffect(autoFocusSearch) {
         if (autoFocusSearch && preferences.searchBarMode == SearchBarMode.UNIFIED_SEARCH) {
@@ -114,6 +124,44 @@ fun WidgetsBottomDrawerSheet(
         modifier = modifier
             .fillMaxSize()
             .background(launcherBackdropColor())
+            .pointerInput(openOrigin, closeSwipeThresholdPx, editingWidgetKey) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial,
+                    )
+                    if (editingWidgetKey != null) return@awaitEachGesture
+                    val pointerId = down.id
+                    val startPos = down.position
+                    val wasAtTopAtDown = !listState.canScrollBackward
+                    val wasAtBottomAtDown = !listState.canScrollForward
+
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                        if (!change.pressed) break
+
+                        val dx = change.position.x - startPos.x
+                        val dy = change.position.y - startPos.y
+                        val shouldClose = when (openOrigin) {
+                            -1 -> dx < -closeSwipeThresholdPx && abs(dx) > abs(dy) * 1.15f
+                            1 -> dx > closeSwipeThresholdPx && abs(dx) > abs(dy) * 1.15f
+                            -2 -> wasAtBottomAtDown && dy < -closeSwipeThresholdPx && abs(dy) > abs(dx) * 1.15f
+                            else -> wasAtTopAtDown && dy > closeSwipeThresholdPx && abs(dy) > abs(dx) * 1.15f
+                        }
+                        if (shouldClose) {
+                            event.changes.forEach { it.consume() }
+                            onClose()
+                            while (true) {
+                                val tail = awaitPointerEvent(PointerEventPass.Initial)
+                                tail.changes.forEach { it.consume() }
+                                if (tail.changes.none { it.pressed }) break
+                            }
+                            break
+                        }
+                    }
+                }
+            }
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { editingWidgetKey = null })
             }
@@ -195,6 +243,7 @@ fun WidgetsBottomDrawerSheet(
         Spacer(modifier = Modifier.height(12.dp))
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),

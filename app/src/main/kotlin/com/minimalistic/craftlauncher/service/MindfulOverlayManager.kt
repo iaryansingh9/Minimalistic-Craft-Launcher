@@ -792,70 +792,7 @@ class MindfulOverlayManager(
         mediaSummary: String? = null,
         unifiedNotice: String? = null,
     ) {
-        if (!canShowOverlay()) return
-        val resolvedAccent = if (isPureBlack) Color.WHITE else accentArgb
-        val snapshot = CameraRingSnapshot(
-            visibility = visibility,
-            accentArgb = resolvedAccent,
-            isPureBlack = isPureBlack,
-            activeLabel = activeLabel,
-            remainingText = remainingText,
-            progressFraction = progressFraction.coerceIn(0f, 1f),
-            batteryPercent = batteryPercent.coerceIn(0, 100),
-            filteredNotificationsCount = filteredNotificationsCount.coerceAtLeast(0),
-            offsetXDp = offsetXDp,
-            offsetYDp = offsetYDp,
-            scale = scale.coerceIn(0.65f, 1.85f),
-            mediaSummary = mediaSummary,
-            unifiedNotice = unifiedNotice,
-        )
-        mainHandler.post {
-            lastCameraState = snapshot
-            cameraAutoHideRunnable?.let { mainHandler.removeCallbacks(it) }
-            cameraAutoHideRunnable = null
-
-            when (visibility) {
-                CameraRingVisibility.HIDDEN -> {
-                    removeCameraOverlaysImmediate()
-                    return@post
-                }
-                CameraRingVisibility.AUTO_HIDE -> {
-                    val hasAlert = !activeLabel.isNullOrBlank() ||
-                        !mediaSummary.isNullOrBlank() ||
-                        !unifiedNotice.isNullOrBlank() ||
-                        filteredNotificationsCount > 0 ||
-                        wakeOnAutoHide
-                    if (!hasAlert && !cameraHubExpanded) {
-                        removeCameraOverlaysImmediate()
-                        return@post
-                    }
-                    ensureCameraRingAttached(snapshot)
-                    if (cameraHubExpanded) {
-                        if (cameraHubView == null) {
-                            refreshCameraHubCard(snapshot)
-                        } else {
-                            updateCameraHubDynamicLabels(snapshot)
-                        }
-                    } else {
-                        val hideTask = Runnable {
-                            if (!cameraHubExpanded) removeCameraOverlaysImmediate()
-                        }
-                        cameraAutoHideRunnable = hideTask
-                        mainHandler.postDelayed(hideTask, 4_500L)
-                    }
-                }
-                CameraRingVisibility.ALWAYS -> {
-                    ensureCameraRingAttached(snapshot)
-                    if (cameraHubExpanded) {
-                        if (cameraHubView == null) {
-                            refreshCameraHubCard(snapshot)
-                        } else {
-                            updateCameraHubDynamicLabels(snapshot)
-                        }
-                    }
-                }
-            }
-        }
+        mainHandler.post { removeCameraOverlaysImmediate() }
     }
 
     fun hideCameraHoleRing() {

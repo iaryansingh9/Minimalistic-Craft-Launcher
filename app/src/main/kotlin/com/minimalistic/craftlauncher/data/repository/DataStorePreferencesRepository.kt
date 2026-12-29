@@ -233,7 +233,7 @@ class DataStorePreferencesRepository(
             val lockedPackages = LocalRecordsCodec.decodeStringSet(prefs[Keys.LOCKED_PACKAGES])
 
             val fontScale = enumOrDefault(prefs[Keys.FONT_SIZE_SCALE], FontSizeScale.MEDIUM)
-            val fontFamily = enumOrDefault(prefs[Keys.FONT_FAMILY], FontFamilyOption.NOTHING_DOT)
+            val fontFamily = enumOrDefault(prefs[Keys.FONT_FAMILY], FontFamilyOption.SANS_SERIF)
             val clockFormat = enumOrDefault(prefs[Keys.CLOCK_FORMAT], ClockFormat.SYSTEM)
             val clockStyle = enumOrDefault(prefs[Keys.CLOCK_STYLE], ClockStyle.MINIMAL_RING)
             val clockRingShape = enumOrDefault(prefs[Keys.CLOCK_RING_SHAPE], ClockRingShape.CIRCLE)
@@ -247,10 +247,7 @@ class DataStorePreferencesRepository(
             )
             val dateFormat = enumOrDefault(prefs[Keys.DATE_FORMAT], DateFormatStyle.FULL_ORDINAL)
             val timeOverAction = enumOrDefault(prefs[Keys.TIME_OVER_ACTION], TimeOverAction.EXIT_AND_BLOCK)
-            val cameraRingVisibility = enumOrDefault(
-                prefs[Keys.CAMERA_RING_VISIBILITY],
-                CameraRingVisibility.AUTO_HIDE,
-            )
+            val cameraRingVisibility = CameraRingVisibility.HIDDEN
             val floatingBarStyle = enumOrDefault(
                 prefs[Keys.FLOATING_BAR_STYLE],
                 FloatingBarStyle.SLIM_EDGE_LINE,
@@ -356,11 +353,11 @@ class DataStorePreferencesRepository(
                 clockFormat = clockFormat,
                 clockStyle = clockStyle,
                 clockRingShape = clockRingShape,
-                clockWeight = clockWeight,
+                clockWeight = ClockWeightOption.BOLD,
                 clockFontFamily = clockFontFamily,
                 clockHidden = prefs[Keys.CLOCK_HIDDEN] ?: false,
-                clockOffsetXFraction = (prefs[Keys.CLOCK_OFFSET_X] ?: 0f).coerceIn(-0.25f, 0.25f),
-                clockOffsetYFraction = (prefs[Keys.CLOCK_OFFSET_Y] ?: 0f).coerceIn(-0.18f, 0.42f),
+                clockOffsetXFraction = 0f,
+                clockOffsetYFraction = 0f,
                 homeRingMode = homeRingMode,
                 showBatteryRing = showBatteryRing,
                 showDayRemainingRing = showDayRing,
@@ -384,17 +381,17 @@ class DataStorePreferencesRepository(
                 favoritesDisplayMode = favoritesDisplayMode,
                 favoritesOffsetXFraction = (prefs[Keys.FAVORITES_OFFSET_X] ?: 0f).coerceIn(-0.15f, 0.65f),
                 favoritesOffsetYFraction = (prefs[Keys.FAVORITES_OFFSET_Y] ?: 0f).coerceIn(-0.20f, 0.60f),
-                showMediaWidgetOnHome = prefs[Keys.SHOW_MEDIA_WIDGET_HOME] ?: false,
-                showHomeNotificationBanner = prefs[Keys.SHOW_HOME_NOTIF_BANNER] ?: true,
-                showQuickChipsOnHome = prefs[Keys.SHOW_QUICK_CHIPS_HOME] ?: true,
-                showWidgetCarouselOnHome = prefs[Keys.SHOW_WIDGET_CAROUSEL_HOME] ?: false,
-                showCalendarStripOnHome = prefs[Keys.SHOW_CALENDAR_STRIP_HOME] ?: false,
-                displayedCalendarIds = LocalRecordsCodec.decodeStringSet(prefs[Keys.DISPLAYED_CALENDAR_IDS]),
+                showMediaWidgetOnHome = false,
+                showHomeNotificationBanner = false,
+                showQuickChipsOnHome = false,
+                showWidgetCarouselOnHome = false,
+                showCalendarStripOnHome = false,
+                displayedCalendarIds = emptySet(),
                 widgetsInSwipeUpDrawerOnly = prefs[Keys.WIDGETS_SWIPE_UP_ONLY] ?: false,
                 quickButtonAction = quickButtonAction,
-                alphabetRailBothSides = prefs[Keys.ALPHABET_RAIL_BOTH_SIDES] ?: false,
-                showAlphabetBarOnHome = prefs[Keys.SHOW_ALPHABET_BAR_HOME] ?: false,
-                alphabetBarPosition = (prefs[Keys.ALPHABET_BAR_POSITION] ?: 0.5f).coerceIn(0f, 1f),
+                alphabetRailBothSides = false,
+                showAlphabetBarOnHome = false,
+                alphabetBarPosition = 0.5f,
                 phoneShortcutPackage = prefs[Keys.PHONE_SHORTCUT] ?: LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT,
                 cameraShortcutPackage = prefs[Keys.CAMERA_SHORTCUT] ?: LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT,
                 alarmShortcutPackage = prefs[Keys.ALARM_SHORTCUT] ?: LauncherPreferences.SHORTCUT_SYSTEM_DEFAULT,
@@ -405,11 +402,11 @@ class DataStorePreferencesRepository(
                 swipeLeftGesture = swipeLeftGesture,
                 swipeRightGesture = swipeRightGesture,
                 doubleTapToLock = prefs[Keys.DOUBLE_TAP_LOCK] ?: true,
-                cameraRingVisibility = cameraRingVisibility,
-                cameraRingOffsetX = (prefs[Keys.CAMERA_RING_OFFSET_X] ?: 0).coerceIn(-140, 140),
-                cameraRingOffsetY = (prefs[Keys.CAMERA_RING_OFFSET_Y] ?: 0).coerceIn(-36, 96),
-                cameraRingScale = (prefs[Keys.CAMERA_RING_SCALE] ?: 1.0f).coerceIn(0.65f, 1.85f),
-                unifyDetailsIntoPunchHoleWhenBarOff = prefs[Keys.UNIFY_PUNCH_HOLE_WHEN_BAR_OFF] ?: true,
+                cameraRingVisibility = CameraRingVisibility.HIDDEN,
+                cameraRingOffsetX = 0,
+                cameraRingOffsetY = 0,
+                cameraRingScale = 1.0f,
+                unifyDetailsIntoPunchHoleWhenBarOff = false,
                 inAppReminderActive = prefs[Keys.IN_APP_REMINDER_ACTIVE] ?: true,
                 floatingProgressBar = prefs[Keys.FLOATING_PROGRESS_BAR] ?: true,
                 floatingBarStyle = floatingBarStyle,

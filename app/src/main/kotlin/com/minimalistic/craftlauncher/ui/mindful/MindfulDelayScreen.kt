@@ -243,29 +243,6 @@ fun MindfulDelayScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Punch-hole camera ring visibility",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CameraRingVisibility.entries.forEach { mode ->
-                            SelectableChip(
-                                label = mode.label,
-                                selected = preferences.cameraRingVisibility == mode,
-                                onClick = { onCameraRingVisibilityChange(mode) },
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
                     MinimalSwitchRow(
                         title = "Mindful launch delay",
                         subtitle = "Pause briefly before opening distracting apps",

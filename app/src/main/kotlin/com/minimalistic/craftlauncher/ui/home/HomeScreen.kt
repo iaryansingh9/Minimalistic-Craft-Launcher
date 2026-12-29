@@ -25,6 +25,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -81,6 +83,7 @@ import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -149,6 +152,28 @@ private data class UpcomingCalendarEvent(
     val title: String,
     val startMs: Long,
 )
+
+internal enum class DetectedHomeSwipe {
+    UP, DOWN, LEFT, RIGHT
+}
+
+internal fun classifyHomeSwipe(
+    dx: Float,
+    dy: Float,
+    thresholdPx: Float,
+    canSwipeUpVertically: Boolean,
+    canSwipeDownVertically: Boolean,
+): DetectedHomeSwipe? {
+    val absDx = abs(dx)
+    val absDy = abs(dy)
+    return when {
+        dy < -thresholdPx && absDy > absDx * 1.15f && canSwipeUpVertically -> DetectedHomeSwipe.UP
+        dy > thresholdPx && absDy > absDx * 1.15f && canSwipeDownVertically -> DetectedHomeSwipe.DOWN
+        dx < -thresholdPx && absDx > absDy * 1.15f -> DetectedHomeSwipe.LEFT
+        dx > thresholdPx && absDx > absDy * 1.15f -> DetectedHomeSwipe.RIGHT
+        else -> null
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -239,104 +264,78 @@ fun HomeScreen(
     val primaryHabit = remember(preferences.habits) {
         preferences.habits.firstOrNull { it.isPrimary } ?: preferences.habits.firstOrNull()
     }
-    var cameraHubExpanded by remember { mutableStateOf(false) }
-    var punchHubInteractionNonce by remember { mutableStateOf(0) }
     var editingWidgetKey by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(cameraHubExpanded, punchHubInteractionNonce) {
-        if (cameraHubExpanded) {
-            delay(5_500L)
-            cameraHubExpanded = false
-        }
-    }
-
-    val unifyInPunchHole = !preferences.floatingProgressBar && preferences.unifyDetailsIntoPunchHoleWhenBarOff
-    val hasCalendarPermission = remember(context) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
-    }
-    val upcomingEvents by produceState<List<UpcomingCalendarEvent>>(
-        initialValue = emptyList(),
-        hasCalendarPermission,
-        preferences.showCalendarStripOnHome,
-        preferences.displayedCalendarIds,
-        now.minute / 5,
-    ) {
-        value = if (preferences.showCalendarStripOnHome && hasCalendarPermission) {
-            withContext(Dispatchers.IO) {
-                queryUpcomingCalendarEvents(context, preferences.displayedCalendarIds)
-            }
-        } else {
-            emptyList()
-        }
-    }
-
-    val swipeThresholdPx = with(density) { 42.dp.toPx() }
-    val hideNotificationsBanner = unifyInPunchHole || !preferences.showHomeNotificationBanner
-    val hideMediaCard = unifyInPunchHole
+    val homeScrollState = rememberScrollState()
+    val swipeThresholdPx = with(density) { 34.dp.toPx() }
+    val cornerExclusionWidthPx = with(density) { 96.dp.toPx() }
+    val cornerExclusionHeightPx = with(density) { 130.dp.toPx() }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(swipeThresholdPx) {
-                var totalDx = 0f
-                var totalDy = 0f
-                var dispatched = false
-                detectDragGestures(
-                    onDragStart = {
-                        totalDx = 0f
-                        totalDy = 0f
-                        dispatched = false
-                    },
-                    onDragEnd = {
-                        if (!dispatched) {
-                            when {
-                                totalDy < -swipeThresholdPx && abs(totalDy) > abs(totalDx) * 1.1f -> onSwipeUp()
-                                totalDy > swipeThresholdPx && abs(totalDy) > abs(totalDx) * 1.1f -> onSwipeDown()
-                                totalDx < -swipeThresholdPx && abs(totalDx) > abs(totalDy) * 1.1f -> onSwipeLeft()
-                                totalDx > swipeThresholdPx && abs(totalDx) > abs(totalDy) * 1.1f -> onSwipeRight()
+            .pointerInput(
+                swipeThresholdPx,
+                editingWidgetKey,
+                preferences.phoneShortcutPackage,
+                preferences.cameraShortcutPackage,
+            ) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial,
+                    )
+                    if (editingWidgetKey != null) return@awaitEachGesture
+
+                    val inBottomZone = down.position.y >= size.height - cornerExclusionHeightPx
+                    val inPhoneCorner = preferences.phoneShortcutPackage != LauncherPreferences.SHORTCUT_DISABLED &&
+                        inBottomZone && down.position.x <= cornerExclusionWidthPx
+                    val inCameraCorner = preferences.cameraShortcutPackage != LauncherPreferences.SHORTCUT_DISABLED &&
+                        inBottomZone && down.position.x >= size.width - cornerExclusionWidthPx
+                    if (inPhoneCorner || inCameraCorner) return@awaitEachGesture
+
+                    val pointerId = down.id
+                    val startPos = down.position
+                    val wasAtTopAtDown = homeScrollState.value == 0
+                    val wasAtBottomAtDown = !homeScrollState.canScrollForward
+
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                        if (!change.pressed) break
+
+                        val dx = change.position.x - startPos.x
+                        val dy = change.position.y - startPos.y
+                        val canSwipeVertically = homeScrollState.maxValue == 0
+                        val detectedSwipe = classifyHomeSwipe(
+                            dx = dx,
+                            dy = dy,
+                            thresholdPx = swipeThresholdPx,
+                            canSwipeUpVertically = canSwipeVertically || wasAtBottomAtDown,
+                            canSwipeDownVertically = canSwipeVertically || wasAtTopAtDown,
+                        )
+
+                        if (detectedSwipe != null) {
+                            event.changes.forEach { it.consume() }
+                            editingWidgetKey = null
+                            when (detectedSwipe) {
+                                DetectedHomeSwipe.UP -> onSwipeUp()
+                                DetectedHomeSwipe.DOWN -> onSwipeDown()
+                                DetectedHomeSwipe.LEFT -> onSwipeLeft()
+                                DetectedHomeSwipe.RIGHT -> onSwipeRight()
                             }
-                        }
-                    },
-                    onDragCancel = {
-                        totalDx = 0f
-                        totalDy = 0f
-                    },
-                ) { _, dragAmount ->
-                    totalDx += dragAmount.x
-                    totalDy += dragAmount.y
-                    if (!dispatched) {
-                        val trigger = swipeThresholdPx * 1.3f
-                        when {
-                            totalDy < -trigger && abs(totalDy) > abs(totalDx) * 1.15f -> {
-                                dispatched = true
-                                editingWidgetKey = null
-                                onSwipeUp()
+                            while (true) {
+                                val tailEvent = awaitPointerEvent(PointerEventPass.Initial)
+                                tailEvent.changes.forEach { it.consume() }
+                                if (tailEvent.changes.none { it.pressed }) break
                             }
-                            totalDy > trigger && abs(totalDy) > abs(totalDx) * 1.15f -> {
-                                dispatched = true
-                                editingWidgetKey = null
-                                onSwipeDown()
-                            }
-                            totalDx < -trigger && abs(totalDx) > abs(totalDy) * 1.15f -> {
-                                dispatched = true
-                                editingWidgetKey = null
-                                onSwipeLeft()
-                            }
-                            totalDx > trigger && abs(totalDx) > abs(totalDy) * 1.15f -> {
-                                dispatched = true
-                                editingWidgetKey = null
-                                onSwipeRight()
-                            }
+                            break
                         }
                     }
                 }
             }
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onTap = {
-                        editingWidgetKey = null
-                        cameraHubExpanded = false
-                    },
+                    onTap = { editingWidgetKey = null },
                     onDoubleTap = { onDoubleTap() },
                     onLongPress = { onOpenSettings() },
                 )
@@ -351,48 +350,21 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    start = if (preferences.showAlphabetBarOnHome && preferences.alphabetRailBothSides) 34.dp else 24.dp,
-                    end = if (preferences.showAlphabetBarOnHome) 34.dp else 24.dp,
-                    top = 6.dp,
+                    start = 24.dp,
+                    top = 8.dp,
+                    end = 24.dp,
                     bottom = 18.dp,
                 ),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // 1. Top Calibrated Punch-Hole Camera Ring (Auto-hiding Popup Hub)
-            HomeCameraHoleSection(
-                preferences = preferences,
-                batteryPercent = batteryPercent,
-                filteredNotificationsCount = filteredNotificationsCount,
-                activeMedia = activeMedia,
-                primaryHabit = primaryHabit,
-                dayRemainingText = formattedClock.dayRemainingText,
-                unifiedModeActive = unifyInPunchHole,
-                expanded = cameraHubExpanded,
-                onToggleExpand = {
-                    cameraHubExpanded = !cameraHubExpanded
-                    if (cameraHubExpanded) punchHubInteractionNonce += 1
-                },
-                onBumpInteraction = { punchHubInteractionNonce += 1 },
-                onCollapse = { cameraHubExpanded = false },
-                onToggleHabitToday = onTogglePrimaryHabitToday,
-                onOpenNotificationFilter = onOpenNotificationFilter,
-                onOpenAlarm = onClockClick,
-                onMediaPlayPause = onMediaPlayPause,
-                onMediaNext = onMediaNext,
-                onMediaPrevious = onMediaPrevious,
-            )
-
-            // 2. Central Flow (Movable Clock + Universal Charging, Inline Search, Favorites, Widgets)
+            // Central Flow (Balanced Full-Top Clock + Universal Charging, Search, Favorites, Widgets)
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .verticalScroll(homeScrollState, enabled = homeScrollState.maxValue > 0),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                val clockOffsetX = (preferences.clockOffsetXFraction.coerceIn(-0.28f, 0.28f) * parentWidthPx).roundToInt()
-                val clockOffsetY = (preferences.clockOffsetYFraction.coerceIn(-0.18f, 0.24f) * parentHeightPx).roundToInt()
-
                 HomeClockAndChargingSection(
                     preferences = preferences,
                     clock = formattedClock,
@@ -402,10 +374,9 @@ fun HomeScreen(
                     onClockClick = onClockClick,
                     onDateClick = onDateClick,
                     onToggleHabit = onTogglePrimaryHabitToday,
-                    modifier = Modifier.offset { IntOffset(clockOffsetX, clockOffsetY) },
                 )
 
-                // Home Search Bar BELOW CLOCK (when configured)
+                // Home Search Bar BELOW CLOCK (No Settings gear icon on Home)
                 if (preferences.searchBarMode != SearchBarMode.OFF &&
                     preferences.homeSearchPlacement == HomeSearchPlacement.BELOW_CLOCK
                 ) {
@@ -418,7 +389,7 @@ fun HomeScreen(
                         onSubmitSearch = onSubmitSearch,
                         onVoiceSearchClick = onVoiceSearchClick,
                         onGeminiClick = { onAskGeminiClick(searchQuery.ifBlank { null }) },
-                        onOpenSettings = onOpenSettings,
+                        onOpenSettings = null,
                     )
                 }
 
@@ -444,49 +415,7 @@ fun HomeScreen(
                         onClear = { onSearchQueryChange("") },
                     )
                 } else {
-                    // Optional Calendar Strip (NOW Events)
-                    if (preferences.showCalendarStripOnHome) {
-                        HomeCalendarStripCard(
-                            hasPermission = hasCalendarPermission,
-                            events = upcomingEvents,
-                            onRequestPermission = onRequestCalendarPermission,
-                            onOpenCalendar = onDateClick,
-                        )
-                    }
-
-                    // Filtered Notification Summary Chip (HIDDEN if unified into Punch-Hole)
-                    if (!hideNotificationsBanner && filteredNotificationsCount > 0 && preferences.notificationFilterEnabled) {
-                        HomeFilteredAlertChip(
-                            count = filteredNotificationsCount,
-                            onClick = onOpenNotificationFilter,
-                        )
-                    }
-
-                    // Optional Media Widget on Home (HIDDEN if unified into Punch-Hole)
-                    if (!hideMediaCard && preferences.showMediaWidgetOnHome && activeMedia.hasMedia) {
-                        HomeMediaWidgetCard(
-                            media = activeMedia,
-                            onPlayPause = onMediaPlayPause,
-                            onPrevious = onMediaPrevious,
-                            onNext = onMediaNext,
-                        )
-                    }
-
-                    // Optional Quick Chips (Day progress, Goal check-in)
-                    if (preferences.showQuickChipsOnHome) {
-                        HomeQuickStatusChipsRow(
-                            preferences = preferences,
-                            batteryPercent = batteryPercent,
-                            dayRemainingText = formattedClock.dayRemainingText,
-                            primaryHabit = primaryHabit,
-                            todayScreenTimeMs = usageSummary.todayApps.sumOf { it.totalTimeMs },
-                            onToggleGoalToday = onTogglePrimaryHabitToday,
-                            onOpenHabits = onOpenHabits,
-                            onOpenBlockNow = onOpenBlockNow,
-                        )
-                    }
-
-                    // Freely Placeable Favorites List (Text / Outline Icons + Text / Pill Chips + Badges)
+                    // Freely Placeable Favorites List
                     if (preferences.showHomeFavorites) {
                         val favOffsetX = (preferences.favoritesOffsetXFraction.coerceIn(-0.15f, 0.65f) * parentWidthPx).roundToInt()
                         val favOffsetY = (preferences.favoritesOffsetYFraction.coerceIn(-0.20f, 0.60f) * parentHeightPx).roundToInt()
@@ -531,7 +460,7 @@ fun HomeScreen(
                 }
             }
 
-            // 3. Bottom Bar: Invisible Circular Swipe Corner Triggers + Bottom Search/Quick Action
+            // Bottom Bar: Invisible Circular Swipe Corner Triggers + Bottom Search/Quick Action
             HomeBottomControlsRow(
                 preferences = preferences,
                 searchQuery = searchQuery,
@@ -539,7 +468,6 @@ fun HomeScreen(
                 onSubmitSearch = onSubmitSearch,
                 onVoiceSearchClick = onVoiceSearchClick,
                 onAskGeminiClick = { onAskGeminiClick(searchQuery.ifBlank { null }) },
-                onOpenSettings = onOpenSettings,
                 onDialerTrigger = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onDialerClick()
@@ -550,432 +478,6 @@ fun HomeScreen(
                 },
                 onQuickButtonClick = onQuickButtonClick,
             )
-        }
-
-        // Optional A-Z Alphabet Bar on Home (Right edge, and/or Left edge when Both Sides enabled; NO Left-hand mode!)
-        if (preferences.showAlphabetBarOnHome) {
-            HomeAlphabetRailOverlay(
-                positionFraction = preferences.alphabetBarPosition,
-                bothSides = preferences.alphabetRailBothSides,
-                onSelectLetter = { letter ->
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onOpenDrawerAtLetter(letter)
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun HomeCameraHoleSection(
-    preferences: LauncherPreferences,
-    batteryPercent: Int,
-    filteredNotificationsCount: Int,
-    activeMedia: ActiveMediaSnapshot,
-    primaryHabit: HabitEntry?,
-    dayRemainingText: String,
-    unifiedModeActive: Boolean,
-    expanded: Boolean,
-    onToggleExpand: () -> Unit,
-    onBumpInteraction: () -> Unit,
-    onCollapse: () -> Unit,
-    onToggleHabitToday: () -> Unit,
-    onOpenNotificationFilter: () -> Unit,
-    onOpenAlarm: () -> Unit,
-    onMediaPlayPause: () -> Unit,
-    onMediaNext: () -> Unit,
-    onMediaPrevious: () -> Unit,
-) {
-    if (preferences.cameraRingVisibility == com.minimalistic.craftlauncher.data.model.CameraRingVisibility.HIDDEN) {
-        Spacer(modifier = Modifier.height(6.dp))
-        return
-    }
-
-    val context = LocalContext.current
-    val glass = LocalLauncherGlass.current
-    val ringScale = preferences.cameraRingScale.coerceIn(0.65f, 1.85f)
-    val ringSizeDp = (28f * ringScale).dp
-    val offsetX = preferences.cameraRingOffsetX.dp
-    val offsetY = preferences.cameraRingOffsetY.dp
-    val hasMedia = activeMedia.hasMedia
-    val hasUnifiedActivity = unifiedModeActive && (hasMedia || filteredNotificationsCount > 0)
-
-    val punchTools by WellbeingRuntimeState.punchTools.collectAsState()
-    var tickNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(expanded, punchTools.timerRunning, punchTools.stopwatchRunning) {
-        if (expanded) {
-            tickNowMs = System.currentTimeMillis()
-            while (punchTools.timerRunning || punchTools.stopwatchRunning) {
-                delay(250L)
-                tickNowMs = System.currentTimeMillis()
-            }
-        }
-    }
-    val nextAlarmText = remember(expanded) { WellbeingRuntimeState.readNextAlarmText(context) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .offset(x = offsetX, y = offsetY)
-                .size(ringSizeDp)
-                .clip(CircleShape)
-                .clickable(onClick = onToggleExpand),
-            contentAlignment = Alignment.Center,
-        ) {
-            val accentColor = MaterialTheme.colorScheme.primary
-            val baseColor = MaterialTheme.colorScheme.onBackground
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokeW = (2.1.dp.toPx() * ringScale).coerceIn(1.5f, 6.5f)
-                val inset = strokeW / 2f + 1.5f
-                drawArc(
-                    color = accentColor.copy(alpha = if (hasUnifiedActivity || hasMedia) 0.96f else 0.45f),
-                    startAngle = -90f,
-                    sweepAngle = (batteryPercent / 100f).coerceIn(0.08f, 1f) * 360f,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = Size(size.width - inset * 2f, size.height - inset * 2f),
-                    style = Stroke(width = strokeW, cap = StrokeCap.Round),
-                )
-                if (hasUnifiedActivity || hasMedia) {
-                    drawCircle(
-                        color = accentColor,
-                        radius = 3.2.dp.toPx(),
-                        center = Offset(size.width - inset, inset + 4.dp.toPx()),
-                    )
-                }
-                drawCircle(
-                    color = baseColor.copy(alpha = 0.22f),
-                    radius = (size.minDimension / 2f) - inset - 4f,
-                    style = Stroke(width = 0.8.dp.toPx()),
-                )
-            }
-        }
-
-        // Auto-hiding Punch-Hole Popup Box: opens ONLY on tapping the Punch-Hole circle & auto-hides after ~5s
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = if (glass.isFrostedGlass) {
-                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier
-                    .padding(top = 6.dp)
-                    .width(304.dp),
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // Header + Close
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onCollapse),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (unifiedModeActive) "PUNCH-HOLE UNIFIED HUB" else "PUNCH-HOLE HUB",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = "$batteryPercent% · ×",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    // 1. Music Details + Controls
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (hasMedia) {
-                                    "♪ " + activeMedia.title.ifBlank { activeMedia.appLabel }
-                                } else {
-                                    "♪ No active media"
-                                },
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val sub = when {
-                                !hasMedia -> "Play music to control from Punch-Hole"
-                                activeMedia.artist.isNotBlank() ->
-                                    "${if (activeMedia.isPlaying) "Playing" else "Paused"} · ${activeMedia.artist}"
-                                else ->
-                                    if (activeMedia.isPlaying) "Playing · ${activeMedia.appLabel}" else "Paused · ${activeMedia.appLabel}"
-                            }
-                            Text(
-                                text = sub,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "⏮",
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontSize = 15.sp,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        onBumpInteraction()
-                                        onMediaPrevious()
-                                    }
-                                    .padding(6.dp),
-                            )
-                            Surface(
-                                onClick = {
-                                    onBumpInteraction()
-                                    onMediaPlayPause()
-                                },
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            ) {
-                                Text(
-                                    text = if (activeMedia.isPlaying) "❚❚" else "▶",
-                                    color = MaterialTheme.colorScheme.background,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                )
-                            }
-                            Text(
-                                text = "⏭",
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontSize = 15.sp,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        onBumpInteraction()
-                                        onMediaNext()
-                                    }
-                                    .padding(6.dp),
-                            )
-                        }
-                    }
-
-                    // 2. Quick Timer Row
-                    val timerRemainingMs = punchTools.effectiveTimerRemainingMs(tickNowMs)
-                    val timerText = LauncherUtils.formatElapsedMmSs(timerRemainingMs)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "◷ Timer $timerText",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Surface(
-                                onClick = {
-                                    onBumpInteraction()
-                                    WellbeingRuntimeState.startOrAddPunchTimer(5)
-                                },
-                                shape = CircleShape,
-                                color = Color.Transparent,
-                                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
-                            ) {
-                                Text(
-                                    text = "+5m",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
-                            }
-                            Surface(
-                                onClick = {
-                                    onBumpInteraction()
-                                    WellbeingRuntimeState.togglePunchTimerPause()
-                                },
-                                shape = CircleShape,
-                                color = Color.Transparent,
-                                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
-                            ) {
-                                Text(
-                                    text = if (punchTools.timerRunning) "❚❚" else "▶",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
-                            }
-                            if (timerRemainingMs > 0L) {
-                                Surface(
-                                    onClick = {
-                                        onBumpInteraction()
-                                        WellbeingRuntimeState.resetPunchTimer()
-                                    },
-                                    shape = CircleShape,
-                                    color = Color.Transparent,
-                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
-                                ) {
-                                    Text(
-                                        text = "↺",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 3. Next Alarm + 4. Stopwatch Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "⏰ $nextAlarmText",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    onCollapse()
-                                    onOpenAlarm()
-                                }
-                                .padding(vertical = 2.dp),
-                        )
-                        val swElapsed = punchTools.effectiveStopwatchElapsedMs(tickNowMs)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = "⏱ ${LauncherUtils.formatElapsedMmSs(swElapsed)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                            Surface(
-                                onClick = {
-                                    onBumpInteraction()
-                                    WellbeingRuntimeState.togglePunchStopwatch()
-                                },
-                                shape = CircleShape,
-                                color = Color.Transparent,
-                                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
-                            ) {
-                                Text(
-                                    text = if (punchTools.stopwatchRunning) "Stop" else "Start",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                )
-                            }
-                            if (swElapsed > 0L) {
-                                Surface(
-                                    onClick = {
-                                        onBumpInteraction()
-                                        WellbeingRuntimeState.resetPunchStopwatch()
-                                    },
-                                    shape = CircleShape,
-                                    color = Color.Transparent,
-                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
-                                ) {
-                                    Text(
-                                        text = "↺",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (filteredNotificationsCount > 0) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    onCollapse()
-                                    onOpenNotificationFilter()
-                                }
-                                .padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "$filteredNotificationsCount alert(s) held in filter",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                            Text(
-                                text = "VIEW →",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-
-                    if (primaryHabit != null) {
-                        val todayDone = primaryHabit.isCompletedOn(LocalDate.now().toString())
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${primaryHabit.title} (${primaryHabit.remainingDays()}d left)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Surface(
-                                onClick = {
-                                    onBumpInteraction()
-                                    onToggleHabitToday()
-                                },
-                                shape = CircleShape,
-                                color = if (todayDone) MaterialTheme.colorScheme.onBackground else Color.Transparent,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            ) {
-                                Text(
-                                    text = if (todayDone) "DONE" else "CHECK",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (todayDone) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = "$dayRemainingText · Auto-hides in 5s or tap circle",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
         }
     }
 }
@@ -1168,12 +670,12 @@ private fun RingClockVisual(
     val accent = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.outlineVariant
     val isCapsule = ringShape == ClockRingShape.HORIZONTAL_CAPSULE || ringShape == ClockRingShape.WIDE_STADIUM
-    val boxW = if (isCapsule) 292.dp else 244.dp
+    val boxW = if (isCapsule) 320.dp else 276.dp
     val boxH = when (ringShape) {
-        ClockRingShape.HORIZONTAL_CAPSULE -> 148.dp
-        ClockRingShape.WIDE_STADIUM -> 166.dp
-        ClockRingShape.SMOOTH_OVAL -> 212.dp
-        ClockRingShape.CIRCLE -> 244.dp
+        ClockRingShape.HORIZONTAL_CAPSULE -> 164.dp
+        ClockRingShape.WIDE_STADIUM -> 182.dp
+        ClockRingShape.SMOOTH_OVAL -> 236.dp
+        ClockRingShape.CIRCLE -> 276.dp
     }
 
     Box(
@@ -1299,7 +801,7 @@ private fun RingClockVisual(
                     style = MaterialTheme.typography.displayLarge.copy(
                         fontFamily = clockFamily,
                         fontWeight = clockWeight,
-                        fontSize = (44f * scale).sp,
+                        fontSize = (48f * scale).sp,
                     ),
                     color = MaterialTheme.colorScheme.onBackground,
                 )
@@ -1309,7 +811,7 @@ private fun RingClockVisual(
                         text = clock.periodText,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontFamily = clockFamily,
-                            fontSize = (13f * scale).sp,
+                            fontSize = (14f * scale).sp,
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp),
@@ -1321,7 +823,7 @@ private fun RingClockVisual(
                     text = clock.dateText,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontFamily = clockFamily,
-                        fontSize = (13f * scale).sp,
+                        fontSize = (14f * scale).sp,
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1376,11 +878,11 @@ private fun NonRingClockVisual(
                     style = TextStyle(
                         fontFamily = clockFamily,
                         fontWeight = clockWeight,
-                        fontSize = (64f * scale).sp,
+                        fontSize = (72f * scale).sp,
                         letterSpacing = 1.5.sp,
                         fontFeatureSettings = "tnum",
                         drawStyle = Stroke(
-                            width = 3.2f,
+                            width = 3.4f,
                             join = StrokeJoin.Round,
                             cap = StrokeCap.Round,
                         ),
@@ -1434,7 +936,7 @@ private fun NonRingClockVisual(
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontFamily = clockFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = (54f * scale).sp,
+                            fontSize = (60f * scale).sp,
                         ),
                         color = onBg,
                     )
@@ -1442,7 +944,7 @@ private fun NonRingClockVisual(
                         text = ":",
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontFamily = clockFamily,
-                            fontSize = (46f * scale).sp,
+                            fontSize = (50f * scale).sp,
                         ),
                         color = primary,
                     )
@@ -1451,7 +953,7 @@ private fun NonRingClockVisual(
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontFamily = clockFamily,
                             fontWeight = FontWeight.Light,
-                            fontSize = (54f * scale).sp,
+                            fontSize = (60f * scale).sp,
                         ),
                         color = onBg.copy(alpha = 0.84f),
                     )
@@ -1476,14 +978,14 @@ private fun NonRingClockVisual(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 26.dp, vertical = 14.dp),
+                        modifier = Modifier.padding(horizontal = 30.dp, vertical = 16.dp),
                     ) {
                         Text(
                             text = clock.timeText,
                             style = MaterialTheme.typography.displayLarge.copy(
                                 fontFamily = clockFamily,
                                 fontWeight = clockWeight,
-                                fontSize = (44f * scale).sp,
+                                fontSize = (48f * scale).sp,
                             ),
                             color = onBg,
                         )
@@ -1513,8 +1015,8 @@ private fun NonRingClockVisual(
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontFamily = clockFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = (56f * scale).sp,
-                            lineHeight = (54f * scale).sp,
+                            fontSize = (62f * scale).sp,
+                            lineHeight = (58f * scale).sp,
                         ),
                         color = onBg,
                     )
@@ -1523,8 +1025,8 @@ private fun NonRingClockVisual(
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontFamily = clockFamily,
                             fontWeight = clockWeight,
-                            fontSize = (56f * scale).sp,
-                            lineHeight = (54f * scale).sp,
+                            fontSize = (62f * scale).sp,
+                            lineHeight = (58f * scale).sp,
                         ),
                         color = primary,
                     )
@@ -1553,7 +1055,7 @@ private fun NonRingClockVisual(
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontFamily = clockFamily,
                             fontWeight = clockWeight,
-                            fontSize = (46f * scale).sp,
+                            fontSize = (50f * scale).sp,
                         ),
                         color = onBg,
                         modifier = Modifier.clickable(onClick = onClockClick),
@@ -1589,7 +1091,7 @@ private fun NonRingClockVisual(
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontFamily = clockFamily,
                             fontWeight = clockWeight,
-                            fontSize = (54f * scale).sp,
+                            fontSize = (60f * scale).sp,
                         ),
                         color = onBg,
                     )
@@ -1819,226 +1321,6 @@ private fun HomeInlineSearchResultsCard(
                 onRequestContactsPermission = onRequestContactsPermission,
                 onRequestFilesPermission = onRequestFilesPermission,
             )
-        }
-    }
-}
-
-@Composable
-private fun HomeCalendarStripCard(
-    hasPermission: Boolean,
-    events: List<UpcomingCalendarEvent>,
-    onRequestPermission: () -> Unit,
-    onOpenCalendar: () -> Unit,
-) {
-    Surface(
-        onClick = if (hasPermission) onOpenCalendar else onRequestPermission,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_schedule),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
-            )
-            if (!hasPermission) {
-                Text(
-                    text = "Grant Calendar access for NOW agenda strip",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-            } else if (events.isEmpty()) {
-                Text(
-                    text = "No upcoming calendar events today",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                val first = events.first()
-                val timeFmt = remember(first.startMs) {
-                    LocalDateTime.ofInstant(Instant.ofEpochMilli(first.startMs), ZoneId.systemDefault())
-                        .format(DateTimeFormatter.ofPattern("HH:mm"))
-                }
-                Text(
-                    text = "$timeFmt · ${first.title}" + if (events.size > 1) " (+${events.size - 1})" else "",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeFilteredAlertChip(
-    count: Int,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_notifications),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                text = "$count notification(s) filtered",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-        }
-    }
-}
-
-@Composable
-private fun HomeMediaWidgetCard(
-    media: ActiveMediaSnapshot,
-    onPlayPause: () -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = media.title.ifBlank { media.appLabel },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = buildString {
-                        append(if (media.isPlaying) "Playing" else "Paused")
-                        if (media.artist.isNotBlank()) append(" · ${media.artist}")
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    onClick = onPrevious,
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Text("⏮", modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp), fontSize = 12.sp)
-                }
-                Surface(
-                    onClick = onPlayPause,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.onBackground,
-                ) {
-                    Text(
-                        text = if (media.isPlaying) "❚❚" else "▶",
-                        color = MaterialTheme.colorScheme.background,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                    )
-                }
-                Surface(
-                    onClick = onNext,
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Text("⏭", modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp), fontSize = 12.sp)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeQuickStatusChipsRow(
-    preferences: LauncherPreferences,
-    batteryPercent: Int,
-    dayRemainingText: String,
-    primaryHabit: HabitEntry?,
-    todayScreenTimeMs: Long,
-    onToggleGoalToday: () -> Unit,
-    onOpenHabits: () -> Unit,
-    onOpenBlockNow: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Surface(
-            onClick = onOpenBlockNow,
-            shape = CircleShape,
-            color = Color.Transparent,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Text(
-                text = if (todayScreenTimeMs > 0L) {
-                    "Today: ${LauncherUtils.formatDurationShort(todayScreenTimeMs)}"
-                } else {
-                    "Battery $batteryPercent% · $dayRemainingText"
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            )
-        }
-        if (primaryHabit != null) {
-            val done = primaryHabit.isCompletedOn(LocalDate.now().toString())
-            Surface(
-                onClick = if (done) onOpenHabits else onToggleGoalToday,
-                shape = CircleShape,
-                color = if (done) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
-                border = BorderStroke(
-                    1.dp,
-                    if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                ),
-            ) {
-                Text(
-                    text = if (done) "✓ ${primaryHabit.title}" else "${primaryHabit.title} · ${primaryHabit.remainingDays()}d",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
         }
     }
 }
@@ -2345,7 +1627,6 @@ private fun HomeBottomControlsRow(
     onSubmitSearch: () -> Unit,
     onVoiceSearchClick: () -> Unit,
     onAskGeminiClick: () -> Unit,
-    onOpenSettings: () -> Unit,
     onDialerTrigger: () -> Unit,
     onCameraTrigger: () -> Unit,
     onQuickButtonClick: () -> Unit,
@@ -2385,7 +1666,7 @@ private fun HomeBottomControlsRow(
                     onSubmitSearch = onSubmitSearch,
                     onVoiceSearchClick = onVoiceSearchClick,
                     onGeminiClick = onAskGeminiClick,
-                    onOpenSettings = onOpenSettings,
+                    onOpenSettings = null,
                 )
             } else if (preferences.quickButtonAction != QuickButtonAction.NONE) {
                 val quickLabel = when (preferences.quickButtonAction) {
@@ -2474,117 +1755,3 @@ private fun InvisibleCircularSwipeTrigger(
     }
 }
 
-@Composable
-private fun HomeAlphabetRailOverlay(
-    positionFraction: Float,
-    bothSides: Boolean,
-    onSelectLetter: (String) -> Unit,
-) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        HomeEdgeAlphabetBar(
-            positionFraction = positionFraction,
-            onSelectLetter = onSelectLetter,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 2.dp),
-        )
-        if (bothSides) {
-            HomeEdgeAlphabetBar(
-                positionFraction = positionFraction,
-                onSelectLetter = onSelectLetter,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 2.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun HomeEdgeAlphabetBar(
-    positionFraction: Float,
-    onSelectLetter: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val verticalBiasDp = ((positionFraction.coerceIn(0f, 1f) - 0.5f) * 140f).dp
-    var columnHeightPx by remember { mutableFloatStateOf(1f) }
-    var lastSelected by remember { mutableStateOf("") }
-
-    Column(
-        modifier = modifier
-            .offset(y = verticalBiasDp)
-            .width(24.dp)
-            .fillMaxHeight(0.62f)
-            .pointerInput(HOME_ALPHABET_LETTERS.size) {
-                detectVerticalDragGestures(
-                    onDragEnd = { lastSelected = "" },
-                    onDragCancel = { lastSelected = "" },
-                ) { change, _ ->
-                    val h = size.height.toFloat().coerceAtLeast(1f)
-                    val frac = (change.position.y / h).coerceIn(0f, 1f)
-                    val idx = (frac * (HOME_ALPHABET_LETTERS.size - 1)).roundToInt()
-                    val letter = HOME_ALPHABET_LETTERS[idx]
-                    if (letter != lastSelected) {
-                        lastSelected = letter
-                        onSelectLetter(letter)
-                    }
-                }
-            },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        HOME_ALPHABET_LETTERS.forEach { letter ->
-            Text(
-                text = letter,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable { onSelectLetter(letter) }
-                    .padding(horizontal = 3.dp),
-            )
-        }
-    }
-}
-
-@SuppressLint("Range")
-private fun queryUpcomingCalendarEvents(
-    context: Context,
-    selectedCalendarIds: Set<String>,
-): List<UpcomingCalendarEvent> {
-    return runCatching {
-        val nowMs = System.currentTimeMillis()
-        val endMs = nowMs + 24L * 3_600_000L
-        val projection = arrayOf(
-            CalendarContract.Events._ID,
-            CalendarContract.Events.TITLE,
-            CalendarContract.Events.DTSTART,
-            CalendarContract.Events.CALENDAR_ID,
-        )
-        val selection = "${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ?"
-        val args = arrayOf(nowMs.toString(), endMs.toString())
-        val items = mutableListOf<UpcomingCalendarEvent>()
-        context.contentResolver.query(
-            CalendarContract.Events.CONTENT_URI,
-            projection,
-            selection,
-            args,
-            "${CalendarContract.Events.DTSTART} ASC",
-        )?.use { cursor ->
-            val idIdx = cursor.getColumnIndex(CalendarContract.Events._ID)
-            val titleIdx = cursor.getColumnIndex(CalendarContract.Events.TITLE)
-            val startIdx = cursor.getColumnIndex(CalendarContract.Events.DTSTART)
-            val calIdx = cursor.getColumnIndex(CalendarContract.Events.CALENDAR_ID)
-            while (cursor.moveToNext() && items.size < 5) {
-                val calId = if (calIdx >= 0) cursor.getString(calIdx).orEmpty() else ""
-                if (selectedCalendarIds.isNotEmpty() && calId !in selectedCalendarIds) continue
-                val title = if (titleIdx >= 0) cursor.getString(titleIdx).orEmpty() else ""
-                if (title.isBlank()) continue
-                val id = if (idIdx >= 0) cursor.getLong(idIdx) else items.size.toLong()
-                val startMs = if (startIdx >= 0) cursor.getLong(startIdx) else nowMs
-                items.add(UpcomingCalendarEvent(id = id, title = title, startMs = startMs))
-            }
-        }
-        items
-    }.getOrDefault(emptyList())
-}

@@ -298,13 +298,13 @@ class LauncherViewModelTest {
             viewModel.uiState.collect()
         }
 
-        // Verify v2.3.0 safe & signature defaults
+        // Verify v2.5.0 safe & signature defaults
         val defaults = viewModel.uiState.value.preferences
-        assertEquals(FontFamilyOption.NOTHING_DOT, defaults.fontFamily)
+        assertEquals(FontFamilyOption.SANS_SERIF, defaults.fontFamily)
         assertEquals(ThemeMode.AURORA_DARK, defaults.themeMode)
         assertEquals(WallpaperPreset.AURORA_DARK, defaults.wallpaperPreset)
         assertFalse(defaults.floatingProgressBarAllApps)
-        assertEquals(CameraRingVisibility.AUTO_HIDE, defaults.cameraRingVisibility)
+        assertEquals(CameraRingVisibility.HIDDEN, defaults.cameraRingVisibility)
         assertEquals(ClockRingShape.CIRCLE, defaults.clockRingShape)
         assertEquals(DrawerLayoutMode.CLASSIC_TEXT_LIST, defaults.drawerLayoutMode)
         assertEquals(FloatingBarStyle.SLIM_EDGE_LINE, defaults.floatingBarStyle)

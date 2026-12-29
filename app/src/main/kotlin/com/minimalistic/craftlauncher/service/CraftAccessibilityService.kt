@@ -84,18 +84,13 @@ class CraftAccessibilityService : AccessibilityService() {
         serviceScope.launch {
             NotificationDbHelper.getInstance(applicationContext).notifications.collectLatest { items ->
                 cachedFilteredNotifCount = items.size
-                refreshCameraOverlayIdleState(wakeOnAutoHide = !currentPrefs.floatingProgressBar && currentPrefs.unifyDetailsIntoPunchHoleWhenBarOff && items.isNotEmpty())
+                overlayManager.hideCameraHoleRing()
             }
         }
 
         serviceScope.launch {
             WellbeingRuntimeState.activeMedia.collectLatest { media ->
                 cachedMediaSnapshot = media
-                refreshCameraOverlayIdleState(
-                    wakeOnAutoHide = !currentPrefs.floatingProgressBar &&
-                        currentPrefs.unifyDetailsIntoPunchHoleWhenBarOff &&
-                        media.hasMedia,
-                )
             }
         }
 
@@ -116,7 +111,8 @@ class CraftAccessibilityService : AccessibilityService() {
         mainHandler.postDelayed({
             resolveActiveAppPackage()?.let { pkg ->
                 handleForegroundPackageChanged(pkg)
-            } ?: refreshCameraOverlayIdleState(wakeOnAutoHide = false)
+            }
+            overlayManager.hideCameraHoleRing()
         }, 250L)
     }
 
@@ -197,11 +193,7 @@ class CraftAccessibilityService : AccessibilityService() {
         if (isDelayOverlayShowing || overlayManager.isDelayOverlayShowing()) return
         val activePkg = currentForegroundPkg ?: resolveActiveAppPackage()
         if (activePkg == null || activePkg == applicationContext.packageName || isTransientOverlayPackage(activePkg)) {
-            if (activePkg == applicationContext.packageName) {
-                overlayManager.hideCameraHoleRing()
-            } else {
-                refreshCameraOverlayIdleState(wakeOnAutoHide = false)
-            }
+            overlayManager.hideCameraHoleRing()
             return
         }
 
@@ -211,13 +203,13 @@ class CraftAccessibilityService : AccessibilityService() {
         }
         if (!shouldRunFloatingOrReminder(activePkg)) {
             stopProgressTicker()
-            refreshCameraOverlayIdleState(wakeOnAutoHide = false)
+            overlayManager.hideCameraHoleRing()
         } else if (tickerRunnable == null) {
             currentForegroundPkg = activePkg
             currentForegroundLabel = label
             startInAppReminderSession(activePkg, label)
         } else {
-            refreshCameraOverlayIdleState(wakeOnAutoHide = false)
+            overlayManager.hideCameraHoleRing()
         }
 
         if (currentPrefs.shortVideosMasterEnabled && isShortVideoCandidatePackage(activePkg)) {
@@ -288,7 +280,7 @@ class CraftAccessibilityService : AccessibilityService() {
             startInAppReminderSession(pkg, label)
         } else {
             overlayManager.hideFloatingProgressBar()
-            refreshCameraOverlayIdleState(wakeOnAutoHide = false)
+            overlayManager.hideCameraHoleRing()
         }
     }
 
@@ -354,29 +346,7 @@ class CraftAccessibilityService : AccessibilityService() {
                     overlayManager.hideFloatingProgressBar()
                 }
 
-                val remainingMs = (limitMs - totalElapsed).coerceAtLeast(0L)
-                val unifyInHole = !currentPrefs.floatingProgressBar && currentPrefs.unifyDetailsIntoPunchHoleWhenBarOff
-                val unifiedTimerNotice = if (unifyInHole) {
-                    "$label · ${LauncherUtils.formatElapsedMmSs(remainingMs)} left"
-                } else {
-                    null
-                }
-                overlayManager.updateCameraHoleRing(
-                    visibility = currentPrefs.cameraRingVisibility,
-                    accentArgb = accentColor,
-                    isPureBlack = pureBlack,
-                    activeLabel = label,
-                    remainingText = LauncherUtils.formatElapsedMmSs(remainingMs),
-                    progressFraction = (totalElapsed.toFloat() / limitMs.coerceAtLeast(1L)).coerceIn(0f, 1f),
-                    batteryPercent = readBatteryPercent(),
-                    filteredNotificationsCount = cachedFilteredNotifCount,
-                    wakeOnAutoHide = firstTick,
-                    offsetXDp = currentPrefs.cameraRingOffsetX,
-                    offsetYDp = currentPrefs.cameraRingOffsetY,
-                    scale = currentPrefs.cameraRingScale,
-                    mediaSummary = formatActiveMediaSummary(),
-                    unifiedNotice = unifiedTimerNotice,
-                )
+                overlayManager.hideCameraHoleRing()
                 firstTick = false
 
                 // Heavy daily use alert across cumulative foreground usage today
@@ -552,26 +522,7 @@ class CraftAccessibilityService : AccessibilityService() {
         if (showBanner) {
             val toastText = getString(R.string.short_videos_blocked_toast)
             if (overlayManager.canShowOverlay()) {
-                if (!currentPrefs.floatingProgressBar && currentPrefs.unifyDetailsIntoPunchHoleWhenBarOff) {
-                    overlayManager.updateCameraHoleRing(
-                        visibility = currentPrefs.cameraRingVisibility,
-                        accentArgb = resolveThemeAccentArgb(currentPrefs),
-                        isPureBlack = isPureBlackTheme(currentPrefs),
-                        activeLabel = currentForegroundLabel.ifBlank { null },
-                        remainingText = null,
-                        progressFraction = 0f,
-                        batteryPercent = readBatteryPercent(),
-                        filteredNotificationsCount = cachedFilteredNotifCount,
-                        wakeOnAutoHide = true,
-                        offsetXDp = currentPrefs.cameraRingOffsetX,
-                        offsetYDp = currentPrefs.cameraRingOffsetY,
-                        scale = currentPrefs.cameraRingScale,
-                        mediaSummary = formatActiveMediaSummary(),
-                        unifiedNotice = toastText,
-                    )
-                } else {
-                    overlayManager.showFloatingBanner(toastText)
-                }
+                overlayManager.showFloatingBanner(toastText)
             } else {
                 mainHandler.post {
                     Toast.makeText(applicationContext, toastText, Toast.LENGTH_SHORT).show()
@@ -666,47 +617,6 @@ class CraftAccessibilityService : AccessibilityService() {
             }
         }
         return list
-    }
-
-    private fun refreshCameraOverlayIdleState(wakeOnAutoHide: Boolean) {
-        val activePkg = currentForegroundPkg ?: resolveActiveAppPackage()
-        if (activePkg == applicationContext.packageName) {
-            overlayManager.hideCameraHoleRing()
-            return
-        }
-        val unifyInHole = !currentPrefs.floatingProgressBar && currentPrefs.unifyDetailsIntoPunchHoleWhenBarOff
-        val unifiedNotice = if (unifyInHole && cachedFilteredNotifCount > 0) {
-            "$cachedFilteredNotifCount notification(s) filtered"
-        } else {
-            null
-        }
-        overlayManager.updateCameraHoleRing(
-            visibility = currentPrefs.cameraRingVisibility,
-            accentArgb = resolveThemeAccentArgb(currentPrefs),
-            isPureBlack = isPureBlackTheme(currentPrefs),
-            activeLabel = null,
-            remainingText = null,
-            progressFraction = 0f,
-            batteryPercent = readBatteryPercent(),
-            filteredNotificationsCount = cachedFilteredNotifCount,
-            wakeOnAutoHide = wakeOnAutoHide,
-            offsetXDp = currentPrefs.cameraRingOffsetX,
-            offsetYDp = currentPrefs.cameraRingOffsetY,
-            scale = currentPrefs.cameraRingScale,
-            mediaSummary = formatActiveMediaSummary(),
-            unifiedNotice = unifiedNotice,
-        )
-    }
-
-    private fun formatActiveMediaSummary(): String? {
-        if (!cachedMediaSnapshot.hasMedia) return null
-        val stateTag = if (cachedMediaSnapshot.isPlaying) "Playing" else "Paused"
-        val artistPart = if (cachedMediaSnapshot.artist.isNotBlank()) {
-            " — ${cachedMediaSnapshot.artist}"
-        } else {
-            ""
-        }
-        return "$stateTag · ${cachedMediaSnapshot.title}$artistPart"
     }
 
     private fun resolveThemeAccentArgb(prefs: LauncherPreferences): Int {

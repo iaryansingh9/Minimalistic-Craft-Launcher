@@ -72,7 +72,7 @@ class OutlineIconAndLockTest {
         assertEquals(HomeSearchPlacement.BELOW_CLOCK, prefs.homeSearchPlacement)
         assertEquals(DrawerSearchPlacement.TOP, prefs.drawerSearchPlacement)
         assertEquals(IconPackMode.SYSTEM_DEFAULT, prefs.iconPackMode)
-        assertTrue(prefs.unifyDetailsIntoPunchHoleWhenBarOff)
+        assertFalse(prefs.unifyDetailsIntoPunchHoleWhenBarOff)
         assertFalse(prefs.clockHidden)
         assertEquals(0, prefs.cameraRingOffsetX)
         assertEquals(0, prefs.cameraRingOffsetY)
@@ -160,7 +160,7 @@ class OutlineIconAndLockTest {
     fun emptyHomeCanvasAndMediaOffHomeDefaults_areValid() {
         val prefs = LauncherPreferences()
         assertFalse(prefs.showMediaWidgetOnHome)
-        assertTrue(prefs.showHomeNotificationBanner)
+        assertFalse(prefs.showHomeNotificationBanner)
         assertEquals(0f, prefs.favoritesOffsetXFraction, 0.001f)
         assertEquals(0f, prefs.favoritesOffsetYFraction, 0.001f)
     }

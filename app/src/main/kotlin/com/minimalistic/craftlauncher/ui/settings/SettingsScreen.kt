@@ -110,14 +110,10 @@ private enum class SettingsDialogType {
     ICON_PACK,
     CLOCK_STYLE,
     CLOCK_RING_SHAPE,
-    CLOCK_WEIGHT,
     CLOCK_FONT,
-    CLOCK_POSITION,
     HOME_RING_MODE,
     CHARGING_STYLE,
     FLOATING_BAR_STYLE,
-    CAMERA_RING_VISIBILITY,
-    CAMERA_RING_CALIBRATION,
     DRAWER_LAYOUT,
     GRID_COLUMNS,
     FONT_FAMILY,
@@ -127,11 +123,6 @@ private enum class SettingsDialogType {
     FAVORITES_DISPLAY_MODE,
     FAVORITES_POSITION,
     REORDER_FAVORITES,
-    FOLDER_MANAGER,
-    FOLDER_PLACEMENT,
-    FOLDER_ICON_STYLE,
-    FOLDER_OPEN_STYLE,
-    DISPLAYED_CALENDARS,
     SEARCH_MODE,
     SEARCH_ENGINE,
     HOME_SEARCH_PLACEMENT,
@@ -151,12 +142,6 @@ private enum class SettingsDialogType {
     ABOUT,
     RESET_CONFIRM,
 }
-
-private data class DeviceCalendarOption(
-    val id: String,
-    val displayName: String,
-    val accountName: String,
-)
 
 @Composable
 fun SettingsScreen(
@@ -299,17 +284,6 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Sticky / Top Live A-to-Z Preview Card reflecting every single tweak in real time
-            item(key = "live_preview") {
-                SettingsLivePreviewCard(
-                    preferences = preferences,
-                    pinnedApps = pinnedApps,
-                    customWallpaperBitmap = customWallpaperBitmap,
-                    batteryPercent = batteryPercent,
-                    systemIs24Hour = systemIs24Hour,
-                )
-            }
-
             // Digital Wellbeing & Focus Suite
             item(key = "wellbeing_suite") {
                 MinimalSectionCard {
@@ -393,23 +367,6 @@ fun SettingsScreen(
                             onClick = onOpenColorCorrectionSettings,
                         )
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsValueRow(
-                        title = "Punch-hole display ring",
-                        value = preferences.cameraRingVisibility.label,
-                        onClick = { activeDialog = SettingsDialogType.CAMERA_RING_VISIBILITY },
-                    )
-                    SettingsValueRow(
-                        title = "Calibrate punch-hole (X / Y / Size)",
-                        value = "X:${preferences.cameraRingOffsetX} Y:${preferences.cameraRingOffsetY} (${(preferences.cameraRingScale * 100).roundToInt()}%)",
-                        onClick = { activeDialog = SettingsDialogType.CAMERA_RING_CALIBRATION },
-                    )
-                    MinimalSwitchRow(
-                        title = "Unify bar details into punch-hole when bar off",
-                        subtitle = "Routes timers, paused media & alerts strictly into punch-hole",
-                        checked = preferences.unifyDetailsIntoPunchHoleWhenBarOff,
-                        onCheckedChange = onUnifyPunchHoleWhenBarOffChange,
-                    )
                 }
             }
 
@@ -505,16 +462,6 @@ fun SettingsScreen(
                         onCheckedChange = onClockHiddenChange,
                     )
                     SettingsValueRow(
-                        title = "Clock position (X / Y offset)",
-                        value = "X:${(preferences.clockOffsetXFraction * 100).roundToInt()}% Y:${(preferences.clockOffsetYFraction * 100).roundToInt()}%",
-                        onClick = { activeDialog = SettingsDialogType.CLOCK_POSITION },
-                    )
-                    SettingsValueRow(
-                        title = "Clock weight",
-                        value = preferences.clockWeight.label,
-                        onClick = { activeDialog = SettingsDialogType.CLOCK_WEIGHT },
-                    )
-                    SettingsValueRow(
                         title = "Clock font",
                         value = preferences.clockFontFamily?.label ?: "Follow launcher font",
                         onClick = { activeDialog = SettingsDialogType.CLOCK_FONT },
@@ -597,19 +544,16 @@ fun SettingsScreen(
             item(key = "section_home_notifications") {
                 ExpandableSettingsSection(
                     title = "Home & Notifications",
-                    subtitle = "${preferences.drawerLayoutMode.label} · ${preferences.appFolders.size} folder(s)",
+                    subtitle = "${preferences.drawerLayoutMode.label} · Notifications & Favorites",
                     expanded = expandedHomeNotifications,
                     onToggleExpand = { expandedHomeNotifications = !expandedHomeNotifications },
                 ) {
                     val isBlankHomeCanvas = preferences.clockHidden &&
                         preferences.searchBarMode == SearchBarMode.OFF &&
-                        !preferences.showHomeFavorites &&
-                        !preferences.showMediaWidgetOnHome &&
-                        !preferences.showQuickChipsOnHome &&
-                        !preferences.showHomeNotificationBanner
+                        !preferences.showHomeFavorites
                     MinimalSwitchRow(
                         title = "Clean Empty Home Canvas",
-                        subtitle = "Blank Home without Search/Music card (Punch-hole popup stays ready)",
+                        subtitle = "Blank minimal Home without Clock, Search bar or Favorites",
                         checked = isBlankHomeCanvas,
                         onCheckedChange = onApplyCleanEmptyHome,
                     )
@@ -669,70 +613,6 @@ fun SettingsScreen(
                         checked = preferences.showDrawerFavoriteApps,
                         onCheckedChange = onShowDrawerFavoriteAppsChange,
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsValueRow(
-                        title = "Manage App Folders",
-                        value = "${preferences.appFolders.size} folder(s)",
-                        onClick = { activeDialog = SettingsDialogType.FOLDER_MANAGER },
-                    )
-                    SettingsValueRow(
-                        title = "Folders in Drawer",
-                        value = preferences.folderPlacement.label,
-                        onClick = { activeDialog = SettingsDialogType.FOLDER_PLACEMENT },
-                    )
-                    SettingsValueRow(
-                        title = "Folder icon style",
-                        value = preferences.folderIconStyle.label,
-                        onClick = { activeDialog = SettingsDialogType.FOLDER_ICON_STYLE },
-                    )
-                    SettingsValueRow(
-                        title = "Folder open style",
-                        value = preferences.folderOpenStyle.label,
-                        onClick = { activeDialog = SettingsDialogType.FOLDER_OPEN_STYLE },
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MinimalSwitchRow(
-                        title = "NOW Calendar agenda strip",
-                        subtitle = if (hasCalendarPermission) "Shows next calendar event on Home" else "Tap below to choose calendars",
-                        checked = preferences.showCalendarStripOnHome,
-                        onCheckedChange = { want ->
-                            if (want && !hasCalendarPermission) onRequestCalendarPermission()
-                            onShowCalendarStripOnHomeChange(want)
-                        },
-                    )
-                    SettingsValueRow(
-                        title = "Displayed calendars",
-                        value = if (preferences.displayedCalendarIds.isEmpty()) "All local calendars" else "${preferences.displayedCalendarIds.size} selected",
-                        onClick = {
-                            if (!hasCalendarPermission) {
-                                onRequestCalendarPermission()
-                            } else {
-                                activeDialog = SettingsDialogType.DISPLAYED_CALENDARS
-                            }
-                        },
-                    )
-                    MinimalSwitchRow(
-                        title = "Quick chips on Home",
-                        checked = preferences.showQuickChipsOnHome,
-                        onCheckedChange = onShowQuickChipsOnHomeChange,
-                    )
-                    MinimalSwitchRow(
-                        title = "Media widget on Home",
-                        subtitle = "Turn off so Music stays cleanly inside the Punch-Hole popup",
-                        checked = preferences.showMediaWidgetOnHome,
-                        onCheckedChange = onShowMediaWidgetOnHomeChange,
-                    )
-                    MinimalSwitchRow(
-                        title = "Notification banner on Home",
-                        subtitle = "Disable to keep Home empty or show in Punch-Hole only",
-                        checked = preferences.showHomeNotificationBanner,
-                        onCheckedChange = onShowHomeNotificationBannerChange,
-                    )
-                    MinimalSwitchRow(
-                        title = "Horizontal Widget Carousel on Home",
-                        checked = preferences.showWidgetCarouselOnHome,
-                        onCheckedChange = onShowWidgetCarouselOnHomeChange,
-                    )
                     MinimalSwitchRow(
                         title = "Keep Widgets inside Swipe-Up Drawer only",
                         subtitle = "Keeps Home minimal; swipe up to view Search & Widgets",
@@ -762,11 +642,6 @@ fun SettingsScreen(
                             title = "Show badges on Favorites",
                             checked = preferences.showBadgesOnFavorites,
                             onCheckedChange = onShowBadgesOnFavoritesChange,
-                        )
-                        MinimalSwitchRow(
-                            title = "Show badges on Folders",
-                            checked = preferences.showBadgesOnFolders,
-                            onCheckedChange = onShowBadgesOnFoldersChange,
                         )
                         MinimalSwitchRow(
                             title = "Show badges in App List",
@@ -840,22 +715,22 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsValueRow(
-                        title = "Swipe up gesture",
+                        title = "Swipe up (Bottom → Top ↑)",
                         value = formatGestureActionLabel(preferences.swipeUpGesture, installedApps),
                         onClick = { activeDialog = SettingsDialogType.SWIPE_UP_GESTURE },
                     )
                     SettingsValueRow(
-                        title = "Swipe down gesture",
+                        title = "Swipe down (Top → Bottom ↓)",
                         value = formatGestureActionLabel(preferences.swipeDownGesture, installedApps),
                         onClick = { activeDialog = SettingsDialogType.SWIPE_DOWN_GESTURE },
                     )
                     SettingsValueRow(
-                        title = "Swipe left gesture",
+                        title = "Swipe from Right (Right → Left ←)",
                         value = formatGestureActionLabel(preferences.swipeLeftGesture, installedApps),
                         onClick = { activeDialog = SettingsDialogType.SWIPE_LEFT_GESTURE },
                     )
                     SettingsValueRow(
-                        title = "Swipe right gesture",
+                        title = "Swipe from Left (Left → Right →)",
                         value = formatGestureActionLabel(preferences.swipeRightGesture, installedApps),
                         onClick = { activeDialog = SettingsDialogType.SWIPE_RIGHT_GESTURE },
                     )
@@ -911,25 +786,6 @@ fun SettingsScreen(
                         checked = preferences.hideLockedAppsInDrawer,
                         onCheckedChange = onHideLockedAppsInDrawerChange,
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MinimalSwitchRow(
-                        title = "Alphabet scroll on both sides",
-                        subtitle = "Places A–Z index rail on left & right edges",
-                        checked = preferences.alphabetRailBothSides,
-                        onCheckedChange = onAlphabetRailBothSidesChange,
-                    )
-                    MinimalSwitchRow(
-                        title = "Show Alphabet bar on Home",
-                        subtitle = "Jump directly to any letter from Home screen",
-                        checked = preferences.showAlphabetBarOnHome,
-                        onCheckedChange = onShowAlphabetBarOnHomeChange,
-                    )
-                    SettingsSliderRow(
-                        title = "Alphabet bar vertical position (${(preferences.alphabetBarPosition * 100).roundToInt()}%)",
-                        value = preferences.alphabetBarPosition,
-                        range = 0f..1f,
-                        onValueChange = onAlphabetBarPositionChange,
-                    )
                 }
             }
 
@@ -945,11 +801,6 @@ fun SettingsScreen(
                         title = "Permission setup & Precision Mode",
                         value = "${permissionStatus.grantedCount}/5 granted",
                         onClick = { onOpenSubScreen(LauncherSubScreen.ONBOARDING) },
-                    )
-                    SettingsValueRow(
-                        title = "Refresh app list",
-                        value = "${installedApps.size} apps",
-                        onClick = onRefreshApps,
                     )
                     SettingsValueRow(
                         title = "Set as default launcher",
@@ -1049,16 +900,6 @@ fun SettingsScreen(
                 activeDialog = null
             },
         )
-        SettingsDialogType.CLOCK_WEIGHT -> RadioChooserDialog(
-            title = "Clock font weight",
-            options = ClockWeightOption.entries.map { it to it.label },
-            selected = preferences.clockWeight,
-            onDismiss = { activeDialog = null },
-            onSelect = {
-                onClockWeightChange(it)
-                activeDialog = null
-            },
-        )
         SettingsDialogType.CLOCK_FONT -> {
             val opts = listOf<Pair<FontFamilyOption?, String>>(null to "Follow launcher font") +
                 FontFamilyOption.entries.map { it to it.label }
@@ -1073,12 +914,6 @@ fun SettingsScreen(
                 },
             )
         }
-        SettingsDialogType.CLOCK_POSITION -> ClockPositionDialog(
-            offsetX = preferences.clockOffsetXFraction,
-            offsetY = preferences.clockOffsetYFraction,
-            onChange = onClockPositionChange,
-            onDismiss = { activeDialog = null },
-        )
         SettingsDialogType.FAVORITES_POSITION -> FavoritesPositionDialog(
             offsetX = preferences.favoritesOffsetXFraction,
             offsetY = preferences.favoritesOffsetYFraction,
@@ -1114,23 +949,6 @@ fun SettingsScreen(
                 onFloatingBarStyleChange(it)
                 activeDialog = null
             },
-        )
-        SettingsDialogType.CAMERA_RING_VISIBILITY -> RadioChooserDialog(
-            title = "Punch-hole display ring",
-            options = CameraRingVisibility.entries.map { it to it.label },
-            selected = preferences.cameraRingVisibility,
-            onDismiss = { activeDialog = null },
-            onSelect = {
-                onCameraRingVisibilityChange(it)
-                activeDialog = null
-            },
-        )
-        SettingsDialogType.CAMERA_RING_CALIBRATION -> PunchHoleCalibrationDialog(
-            offsetX = preferences.cameraRingOffsetX,
-            offsetY = preferences.cameraRingOffsetY,
-            scale = preferences.cameraRingScale,
-            onChange = onCameraRingAlignmentChange,
-            onDismiss = { activeDialog = null },
         )
         SettingsDialogType.DRAWER_LAYOUT -> RadioChooserDialog(
             title = "App Drawer style",
@@ -1209,48 +1027,6 @@ fun SettingsScreen(
         SettingsDialogType.REORDER_FAVORITES -> FavoritesReorderDialog(
             pinnedApps = pinnedApps,
             onReorder = onReorderPinnedPackages,
-            onDismiss = { activeDialog = null },
-        )
-        SettingsDialogType.FOLDER_MANAGER -> FolderManagerDialog(
-            folders = preferences.appFolders,
-            installedApps = installedApps,
-            onUpsertFolder = onUpsertFolder,
-            onDeleteFolder = onDeleteFolder,
-            onDismiss = { activeDialog = null },
-        )
-        SettingsDialogType.FOLDER_PLACEMENT -> RadioChooserDialog(
-            title = "Folders placement in Drawer",
-            options = FolderDrawerPlacement.entries.map { it to it.label },
-            selected = preferences.folderPlacement,
-            onDismiss = { activeDialog = null },
-            onSelect = {
-                onFolderPlacementChange(it)
-                activeDialog = null
-            },
-        )
-        SettingsDialogType.FOLDER_ICON_STYLE -> RadioChooserDialog(
-            title = "Folder icon style",
-            options = FolderIconStyle.entries.map { it to it.label },
-            selected = preferences.folderIconStyle,
-            onDismiss = { activeDialog = null },
-            onSelect = {
-                onFolderIconStyleChange(it)
-                activeDialog = null
-            },
-        )
-        SettingsDialogType.FOLDER_OPEN_STYLE -> RadioChooserDialog(
-            title = "Folder open style",
-            options = FolderOpenStyle.entries.map { it to it.label },
-            selected = preferences.folderOpenStyle,
-            onDismiss = { activeDialog = null },
-            onSelect = {
-                onFolderOpenStyleChange(it)
-                activeDialog = null
-            },
-        )
-        SettingsDialogType.DISPLAYED_CALENDARS -> CalendarPickerDialog(
-            selectedIds = preferences.displayedCalendarIds,
-            onUpdateIds = onDisplayedCalendarIdsChange,
             onDismiss = { activeDialog = null },
         )
         SettingsDialogType.SEARCH_MODE -> RadioChooserDialog(
@@ -1334,7 +1110,7 @@ fun SettingsScreen(
             },
         )
         SettingsDialogType.SWIPE_UP_GESTURE -> GestureActionChooserDialog(
-            title = "Swipe up gesture",
+            title = "Swipe up (Bottom → Top ↑)",
             currentAction = preferences.swipeUpGesture,
             installedApps = installedApps,
             onDismiss = { activeDialog = null },
@@ -1344,7 +1120,7 @@ fun SettingsScreen(
             },
         )
         SettingsDialogType.SWIPE_DOWN_GESTURE -> GestureActionChooserDialog(
-            title = "Swipe down gesture",
+            title = "Swipe down (Top → Bottom ↓)",
             currentAction = preferences.swipeDownGesture,
             installedApps = installedApps,
             onDismiss = { activeDialog = null },
@@ -1354,7 +1130,7 @@ fun SettingsScreen(
             },
         )
         SettingsDialogType.SWIPE_LEFT_GESTURE -> GestureActionChooserDialog(
-            title = "Swipe left gesture",
+            title = "Swipe from Right (Right → Left ←)",
             currentAction = preferences.swipeLeftGesture,
             installedApps = installedApps,
             onDismiss = { activeDialog = null },
@@ -1364,7 +1140,7 @@ fun SettingsScreen(
             },
         )
         SettingsDialogType.SWIPE_RIGHT_GESTURE -> GestureActionChooserDialog(
-            title = "Swipe right gesture",
+            title = "Swipe from Left (Left → Right →)",
             currentAction = preferences.swipeRightGesture,
             installedApps = installedApps,
             onDismiss = { activeDialog = null },
@@ -1410,11 +1186,96 @@ fun SettingsScreen(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Minimalistic Craft Launcher", color = MaterialTheme.colorScheme.onBackground) },
             text = {
-                Text(
-                    "Version ${stringResource(R.string.app_version)}\n\n100% offline, distraction-free launcher with Unified Search, Forced Outline icons, App Lock, App Folders, Punch-Hole Unified Hub, Goal Tracker, Digital Detox & Precision Accessibility Mode.\n\nNo internet permissions. No analytics. Zero cloud sync.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Version ${stringResource(R.string.app_version)}\n\n100% offline, distraction-free Minimalist Android Launcher with Unified Search, Forced Outline icons, App Lock, Goal Tracker, Mindful Delay, and Shorts/Reels Blocker.\n\nNo internet permissions. No analytics. Zero cloud sync.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "DEVELOPED BY ARYAN SINGH (@iaryansingh9)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = "GitHub: github.com/iaryansingh9/Minimalistic-Craft-Launcher",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Text(
+                            text = "Website: iaryansingh9.github.io/Minimalistic-Craft-Launcher",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val openUrl: (String) -> Unit = { url ->
+                            runCatching {
+                                val intent = android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(url),
+                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(intent)
+                            }
+                        }
+                        Surface(
+                            onClick = { openUrl("https://iaryansingh9.github.io/Minimalistic-Craft-Launcher/") },
+                            modifier = Modifier.weight(1f),
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                        ) {
+                            Text(
+                                text = "WEBSITE",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                            )
+                        }
+                        Surface(
+                            onClick = { openUrl("https://github.com/iaryansingh9/Minimalistic-Craft-Launcher") },
+                            modifier = Modifier.weight(1f),
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        ) {
+                            Text(
+                                text = "GITHUB",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                            )
+                        }
+                        Surface(
+                            onClick = { openUrl("https://github.com/iaryansingh9") },
+                            modifier = Modifier.weight(1f),
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        ) {
+                            Text(
+                                text = "AUTHOR",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = { activeDialog = null }) {
@@ -1613,49 +1474,6 @@ private fun SettingsSliderRow(
 }
 
 @Composable
-private fun ClockPositionDialog(
-    offsetX: Float,
-    offsetY: Float,
-    onChange: (Float, Float) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        title = { Text("Clock position", color = MaterialTheme.colorScheme.onBackground) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Move clock away from your wallpaper subject.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SettingsSliderRow(
-                    title = "Horizontal (${(offsetX * 100).roundToInt()}%)",
-                    value = offsetX,
-                    range = -0.26f..0.26f,
-                    onValueChange = { onChange(it, offsetY) },
-                )
-                SettingsSliderRow(
-                    title = "Vertical (${(offsetY * 100).roundToInt()}%)",
-                    value = offsetY,
-                    range = -0.18f..0.22f,
-                    onValueChange = { onChange(offsetX, it) },
-                )
-                TextButton(onClick = { onChange(0f, 0f) }) {
-                    Text("CENTER CLOCK", color = MaterialTheme.colorScheme.primary)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("DONE", color = MaterialTheme.colorScheme.onBackground)
-            }
-        },
-    )
-}
-
-@Composable
 private fun FavoritesPositionDialog(
     offsetX: Float,
     offsetY: Float,
@@ -1687,74 +1505,6 @@ private fun FavoritesPositionDialog(
                 )
                 TextButton(onClick = { onChange(0f, 0f) }) {
                     Text("RESET DEFAULT POSITION", color = MaterialTheme.colorScheme.primary)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("DONE", color = MaterialTheme.colorScheme.onBackground)
-            }
-        },
-    )
-}
-
-@Composable
-private fun PunchHoleCalibrationDialog(
-    offsetX: Int,
-    offsetY: Int,
-    scale: Float,
-    onChange: (Int, Int, Float) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        title = { Text("Punch-Hole X / Y / Size", color = MaterialTheme.colorScheme.onBackground) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Fine-tune overlay alignment around your front camera cutout.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SettingsSliderRow(
-                    title = "X Offset: ${offsetX}dp (Left / Right)",
-                    value = offsetX.toFloat(),
-                    range = -90f..90f,
-                    onValueChange = { onChange(it.roundToInt(), offsetY, scale) },
-                )
-                SettingsSliderRow(
-                    title = "Y Offset: ${offsetY}dp (Up / Down)",
-                    value = offsetY.toFloat(),
-                    range = -24f..80f,
-                    onValueChange = { onChange(offsetX, it.roundToInt(), scale) },
-                )
-                SettingsSliderRow(
-                    title = "Size Scale: ${(scale * 100).roundToInt()}%",
-                    value = scale,
-                    range = 0.65f..1.85f,
-                    onValueChange = { onChange(offsetX, offsetY, it) },
-                )
-                // Fine 1dp navigation buttons
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    TextButton(onClick = { onChange((offsetX - 2).coerceAtLeast(-90), offsetY, scale) }) {
-                        Text("◀ X", color = MaterialTheme.colorScheme.onBackground)
-                    }
-                    TextButton(onClick = { onChange(offsetX, (offsetY - 2).coerceAtLeast(-24), scale) }) {
-                        Text("▲ Y", color = MaterialTheme.colorScheme.onBackground)
-                    }
-                    TextButton(onClick = { onChange(offsetX, (offsetY + 2).coerceAtMost(80), scale) }) {
-                        Text("▼ Y", color = MaterialTheme.colorScheme.onBackground)
-                    }
-                    TextButton(onClick = { onChange((offsetX + 2).coerceAtMost(90), offsetY, scale) }) {
-                        Text("X ▶", color = MaterialTheme.colorScheme.onBackground)
-                    }
-                }
-                TextButton(onClick = { onChange(0, 0, 1.0f) }) {
-                    Text("RESET ALIGNMENT", color = MaterialTheme.colorScheme.primary)
                 }
             }
         },
@@ -1836,235 +1586,6 @@ private fun FavoritesReorderDialog(
                                 },
                             ) {
                                 Text("×", color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("DONE", color = MaterialTheme.colorScheme.onBackground)
-            }
-        },
-    )
-}
-
-@Composable
-private fun FolderManagerDialog(
-    folders: List<AppFolderRecord>,
-    installedApps: List<AppInfo>,
-    onUpsertFolder: (AppFolderRecord) -> Unit,
-    onDeleteFolder: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var newName by remember { mutableStateOf("") }
-    var editingFolderId by remember { mutableStateOf<String?>(null) }
-    val editingFolder = folders.firstOrNull { it.id == editingFolderId }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        title = {
-            Text(
-                text = if (editingFolder != null) "Apps in ${editingFolder.name}" else "App Folders",
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-        },
-        text = {
-            if (editingFolder == null) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = newName,
-                            onValueChange = { newName = it },
-                            singleLine = true,
-                            label = { Text("New folder name") },
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            enabled = newName.trim().isNotEmpty(),
-                            onClick = {
-                                onUpsertFolder(
-                                    AppFolderRecord(
-                                        id = "folder_${System.currentTimeMillis()}",
-                                        name = newName.trim(),
-                                        packageNames = emptyList(),
-                                    ),
-                                )
-                                newName = ""
-                            },
-                        ) {
-                            Text("ADD", color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                    if (folders.isEmpty()) {
-                        Text(
-                            text = "Create folders to organize Drawer apps cleanly.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(220.dp),
-                        ) {
-                            items(folders, key = { it.id }) { folder ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { editingFolderId = folder.id }
-                                        .padding(vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = folder.name,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                        )
-                                        Text(
-                                            text = "${folder.packageNames.size} app(s) — tap to edit",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    TextButton(onClick = { onDeleteFolder(folder.id) }) {
-                                        Text("DELETE", color = MaterialTheme.colorScheme.error)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(320.dp),
-                ) {
-                    items(installedApps, key = { it.packageName }) { app ->
-                        val checked = app.packageName in editingFolder.packageNames
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    val nextPkgs = if (checked) {
-                                        editingFolder.packageNames.filterNot { it == app.packageName }
-                                    } else {
-                                        editingFolder.packageNames + app.packageName
-                                    }
-                                    onUpsertFolder(editingFolder.copy(packageNames = nextPkgs))
-                                }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = {
-                                    val nextPkgs = if (checked) {
-                                        editingFolder.packageNames.filterNot { it == app.packageName }
-                                    } else {
-                                        editingFolder.packageNames + app.packageName
-                                    }
-                                    onUpsertFolder(editingFolder.copy(packageNames = nextPkgs))
-                                },
-                            )
-                            Text(
-                                text = app.label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        dismissButton = {
-            if (editingFolder != null) {
-                TextButton(onClick = { editingFolderId = null }) {
-                    Text("BACK", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("DONE", color = MaterialTheme.colorScheme.onBackground)
-            }
-        },
-    )
-}
-
-@Composable
-private fun CalendarPickerDialog(
-    selectedIds: Set<String>,
-    onUpdateIds: (Set<String>) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    val calendars = remember { queryDeviceCalendars(context) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        title = { Text("Displayed calendars", color = MaterialTheme.colorScheme.onBackground) },
-        text = {
-            if (calendars.isEmpty()) {
-                Text(
-                    text = "No device calendars discovered.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(260.dp),
-                ) {
-                    items(calendars, key = { it.id }) { cal ->
-                        val isChecked = selectedIds.isEmpty() || cal.id in selectedIds
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    val base = if (selectedIds.isEmpty()) {
-                                        calendars.map { it.id }.toSet()
-                                    } else {
-                                        selectedIds
-                                    }
-                                    val next = if (cal.id in base) base - cal.id else base + cal.id
-                                    onUpdateIds(next)
-                                }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(
-                                checked = isChecked,
-                                onCheckedChange = {
-                                    val base = if (selectedIds.isEmpty()) {
-                                        calendars.map { it.id }.toSet()
-                                    } else {
-                                        selectedIds
-                                    }
-                                    val next = if (cal.id in base) base - cal.id else base + cal.id
-                                    onUpdateIds(next)
-                                },
-                            )
-                            Column {
-                                Text(cal.displayName, color = MaterialTheme.colorScheme.onBackground)
-                                if (cal.accountName.isNotBlank()) {
-                                    Text(
-                                        cal.accountName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
                             }
                         }
                     }
@@ -2554,34 +2075,4 @@ private fun dateFormatLabel(style: DateFormatStyle): String = when (style) {
     DateFormatStyle.DMY_SLASH -> "26/12/2026"
     DateFormatStyle.MDY_SLASH -> "12/26/2026"
     DateFormatStyle.NONE -> "Hidden"
-}
-
-@SuppressLint("Range")
-private fun queryDeviceCalendars(context: Context): List<DeviceCalendarOption> {
-    return runCatching {
-        val projection = arrayOf(
-            CalendarContract.Calendars._ID,
-            CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
-            CalendarContract.Calendars.ACCOUNT_NAME,
-        )
-        val out = mutableListOf<DeviceCalendarOption>()
-        context.contentResolver.query(
-            CalendarContract.Calendars.CONTENT_URI,
-            projection,
-            null,
-            null,
-            CalendarContract.Calendars._ID + " ASC",
-        )?.use { cursor ->
-            val idIdx = cursor.getColumnIndex(CalendarContract.Calendars._ID)
-            val nameIdx = cursor.getColumnIndex(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME)
-            val accIdx = cursor.getColumnIndex(CalendarContract.Calendars.ACCOUNT_NAME)
-            while (cursor.moveToNext()) {
-                val id = if (idIdx >= 0) cursor.getString(idIdx).orEmpty() else continue
-                val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else "Calendar $id"
-                val acc = if (accIdx >= 0) cursor.getString(accIdx).orEmpty() else ""
-                out.add(DeviceCalendarOption(id = id, displayName = name, accountName = acc))
-            }
-        }
-        out
-    }.getOrDefault(emptyList())
 }

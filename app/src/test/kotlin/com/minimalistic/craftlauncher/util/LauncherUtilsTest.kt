@@ -221,6 +221,72 @@ class LauncherUtilsTest {
         assertEquals(6, elapsed)
     }
 
+    @Test
+    fun homeSwipeDirection_andOriginMappings_strictlyMatchSwipeSide() {
+        // Left -> Right drag (dx > 0) opens RIGHT callback from LEFT edge (-width)
+        val swipeFromLeft = com.minimalistic.craftlauncher.ui.home.classifyHomeSwipe(
+            dx = 90f,
+            dy = 8f,
+            thresholdPx = 34f,
+            canSwipeUpVertically = true,
+            canSwipeDownVertically = true,
+        )
+        assertEquals(com.minimalistic.craftlauncher.ui.home.DetectedHomeSwipe.RIGHT, swipeFromLeft)
+        val fromLeftOrigin = com.minimalistic.craftlauncher.ui.originForSwipeCallback(isSwipeRight = true)
+        assertEquals(com.minimalistic.craftlauncher.ui.DIR_FROM_LEFT, fromLeftOrigin)
+        assertEquals(-1 to 0, com.minimalistic.craftlauncher.ui.initialOffsetSignForOrigin(fromLeftOrigin))
+
+        // Right -> Left drag (dx < 0) opens LEFT callback from RIGHT edge (+width)
+        val swipeFromRight = com.minimalistic.craftlauncher.ui.home.classifyHomeSwipe(
+            dx = -90f,
+            dy = -5f,
+            thresholdPx = 34f,
+            canSwipeUpVertically = true,
+            canSwipeDownVertically = true,
+        )
+        assertEquals(com.minimalistic.craftlauncher.ui.home.DetectedHomeSwipe.LEFT, swipeFromRight)
+        val fromRightOrigin = com.minimalistic.craftlauncher.ui.originForSwipeCallback(isSwipeLeft = true)
+        assertEquals(com.minimalistic.craftlauncher.ui.DIR_FROM_RIGHT, fromRightOrigin)
+        assertEquals(1 to 0, com.minimalistic.craftlauncher.ui.initialOffsetSignForOrigin(fromRightOrigin))
+
+        // Bottom -> Top (dy < 0) enters strictly from BOTTOM (+height)
+        val swipeUp = com.minimalistic.craftlauncher.ui.home.classifyHomeSwipe(
+            dx = 4f,
+            dy = -80f,
+            thresholdPx = 34f,
+            canSwipeUpVertically = true,
+            canSwipeDownVertically = true,
+        )
+        assertEquals(com.minimalistic.craftlauncher.ui.home.DetectedHomeSwipe.UP, swipeUp)
+        val bottomOrigin = com.minimalistic.craftlauncher.ui.originForSwipeCallback(isSwipeUp = true)
+        assertEquals(com.minimalistic.craftlauncher.ui.DIR_BOTTOM_TO_TOP, bottomOrigin)
+        assertEquals(0 to 1, com.minimalistic.craftlauncher.ui.initialOffsetSignForOrigin(bottomOrigin))
+
+        // Top -> Bottom (dy > 0) enters strictly from TOP (-height)
+        val swipeDown = com.minimalistic.craftlauncher.ui.home.classifyHomeSwipe(
+            dx = -6f,
+            dy = 80f,
+            thresholdPx = 34f,
+            canSwipeUpVertically = true,
+            canSwipeDownVertically = true,
+        )
+        assertEquals(com.minimalistic.craftlauncher.ui.home.DetectedHomeSwipe.DOWN, swipeDown)
+        val topOrigin = com.minimalistic.craftlauncher.ui.originForSwipeCallback(isSwipeDown = true)
+        assertEquals(com.minimalistic.craftlauncher.ui.DIR_TOP_TO_BOTTOM, topOrigin)
+        assertEquals(0 to -1, com.minimalistic.craftlauncher.ui.initialOffsetSignForOrigin(topOrigin))
+
+        // Scroll-gated vertical check when home content overflows vertically
+        assertNull(
+            com.minimalistic.craftlauncher.ui.home.classifyHomeSwipe(
+                dx = 0f,
+                dy = 80f,
+                thresholdPx = 34f,
+                canSwipeUpVertically = true,
+                canSwipeDownVertically = false,
+            ),
+        )
+    }
+
     private fun app(
         label: String,
         packageName: String,

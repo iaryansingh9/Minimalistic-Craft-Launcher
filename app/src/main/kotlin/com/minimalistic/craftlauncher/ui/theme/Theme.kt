@@ -334,7 +334,7 @@ fun MinimalisticCraftLauncherTheme(
     glassBlurIntensity: Float = 0.65f,
     monochromeMode: Boolean = false,
     fontSizeScale: FontSizeScale = FontSizeScale.MEDIUM,
-    fontFamily: FontFamilyOption = FontFamilyOption.NOTHING_DOT,
+    fontFamily: FontFamilyOption = FontFamilyOption.SANS_SERIF,
     hideStatusBar: Boolean = false,
     hideNavBar: Boolean = false,
     content: @Composable () -> Unit,

@@ -83,10 +83,34 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
-private const val DIR_BOTTOM_TO_TOP = 0
-private const val DIR_FROM_LEFT = -1
-private const val DIR_FROM_RIGHT = 1
-private const val DIR_TOP_TO_BOTTOM = -2
+internal const val DIR_BOTTOM_TO_TOP = 0
+internal const val DIR_FROM_LEFT = -1
+internal const val DIR_FROM_RIGHT = 1
+internal const val DIR_TOP_TO_BOTTOM = -2
+internal const val DIR_NONE = 99
+
+internal fun originForSwipeCallback(
+    isSwipeUp: Boolean = false,
+    isSwipeDown: Boolean = false,
+    isSwipeLeft: Boolean = false,
+    isSwipeRight: Boolean = false,
+): Int = when {
+    isSwipeUp -> DIR_BOTTOM_TO_TOP
+    isSwipeDown -> DIR_TOP_TO_BOTTOM
+    // Swiping leftward (Right -> Left) enters strictly from RIGHT (+width)
+    isSwipeLeft -> DIR_FROM_RIGHT
+    // Swiping rightward (Left -> Right) enters strictly from LEFT (-width)
+    isSwipeRight -> DIR_FROM_LEFT
+    else -> DIR_NONE
+}
+
+internal fun initialOffsetSignForOrigin(origin: Int): Pair<Int, Int> = when (origin) {
+    DIR_FROM_LEFT -> -1 to 0
+    DIR_FROM_RIGHT -> 1 to 0
+    DIR_TOP_TO_BOTTOM -> 0 to -1
+    DIR_BOTTOM_TO_TOP -> 0 to 1
+    else -> 0 to 0
+}
 
 @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
 @Composable
@@ -102,6 +126,7 @@ fun LauncherApp(
 
     var drawerOrigin by remember { mutableIntStateOf(DIR_BOTTOM_TO_TOP) }
     var widgetsOrigin by remember { mutableIntStateOf(DIR_BOTTOM_TO_TOP) }
+    var subScreenOrigin by remember { mutableIntStateOf(DIR_NONE) }
     var initialDrawerLetter by remember { mutableStateOf<String?>(null) }
     var blockInitialPackage by remember { mutableStateOf<String?>(null) }
     var pendingBindProvider by remember { mutableStateOf<AppWidgetProviderInfo?>(null) }
@@ -409,6 +434,7 @@ fun LauncherApp(
                         onQuickButtonClick = {
                             drawerOrigin = DIR_BOTTOM_TO_TOP
                             widgetsOrigin = DIR_BOTTOM_TO_TOP
+                            subScreenOrigin = DIR_NONE
                             viewModel.onQuickButtonClick()
                         },
                         onOpenDrawerAtLetter = { letter ->
@@ -416,35 +442,54 @@ fun LauncherApp(
                             initialDrawerLetter = letter.ifBlank { null }
                             viewModel.openDrawer(focusSearch = false)
                         },
-                        onOpenSettings = viewModel::openSettings,
+                        onOpenSettings = {
+                            subScreenOrigin = DIR_NONE
+                            viewModel.openSettings()
+                        },
                         onTogglePrimaryHabitToday = viewModel::completePrimaryHabitToday,
-                        onOpenHabits = { viewModel.openSubScreen(LauncherSubScreen.HABIT_TRACKER) },
-                        onOpenBlockNow = { viewModel.openSubScreen(LauncherSubScreen.BLOCK_NOW) },
-                        onOpenNotificationFilter = { viewModel.openSubScreen(LauncherSubScreen.NOTIFICATION_FILTER) },
+                        onOpenHabits = {
+                            subScreenOrigin = DIR_NONE
+                            viewModel.openSubScreen(LauncherSubScreen.HABIT_TRACKER)
+                        },
+                        onOpenBlockNow = {
+                            subScreenOrigin = DIR_NONE
+                            viewModel.openSubScreen(LauncherSubScreen.BLOCK_NOW)
+                        },
+                        onOpenNotificationFilter = {
+                            subScreenOrigin = DIR_NONE
+                            viewModel.openSubScreen(LauncherSubScreen.NOTIFICATION_FILTER)
+                        },
                         onBuiltInWidgetDimensionsChange = viewModel::setBuiltInWidgetDimensions,
                         onHostedWidgetDimensionsChange = viewModel::setHostedWidgetDimensions,
                         onMediaPlayPause = viewModel::toggleMediaPlayPause,
                         onMediaNext = viewModel::skipMediaNext,
                         onMediaPrevious = viewModel::skipMediaPrevious,
                         onSwipeUp = {
-                            val act = prefs.swipeUpGesture
-                            drawerOrigin = DIR_BOTTOM_TO_TOP
-                            widgetsOrigin = DIR_BOTTOM_TO_TOP
+                            val origin = originForSwipeCallback(isSwipeUp = true)
+                            drawerOrigin = origin
+                            widgetsOrigin = origin
+                            subScreenOrigin = origin
                             viewModel.onSwipeUpGesture()
                         },
                         onSwipeDown = {
-                            drawerOrigin = DIR_TOP_TO_BOTTOM
-                            widgetsOrigin = DIR_TOP_TO_BOTTOM
+                            val origin = originForSwipeCallback(isSwipeDown = true)
+                            drawerOrigin = origin
+                            widgetsOrigin = origin
+                            subScreenOrigin = origin
                             viewModel.onSwipeDownGesture()
                         },
                         onSwipeLeft = {
-                            drawerOrigin = DIR_FROM_LEFT
-                            widgetsOrigin = DIR_FROM_LEFT
+                            val origin = originForSwipeCallback(isSwipeLeft = true)
+                            drawerOrigin = origin
+                            widgetsOrigin = origin
+                            subScreenOrigin = origin
                             viewModel.onSwipeLeftGesture()
                         },
                         onSwipeRight = {
-                            drawerOrigin = DIR_FROM_RIGHT
-                            widgetsOrigin = DIR_FROM_RIGHT
+                            val origin = originForSwipeCallback(isSwipeRight = true)
+                            drawerOrigin = origin
+                            widgetsOrigin = origin
+                            subScreenOrigin = origin
                             viewModel.onSwipeRightGesture()
                         },
                         onDoubleTap = viewModel::onDoubleTapHome,
@@ -483,18 +528,31 @@ fun LauncherApp(
                             contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
                         },
                         onRequestFilesPermission = triggerFilesPermission,
-                        onOpenSettings = viewModel::openSettings,
+                        onOpenSettings = {
+                            subScreenOrigin = DIR_NONE
+                            viewModel.openSettings()
+                        },
                         onOpenAllApps = {
                             drawerOrigin = widgetsOrigin
                             viewModel.openDrawer(focusSearch = false)
                         },
-                        onOpenWidgetsManager = { viewModel.openSubScreen(LauncherSubScreen.WIDGETS_MANAGER) },
-                        onOpenHabits = { viewModel.openSubScreen(LauncherSubScreen.HABIT_TRACKER) },
-                        onOpenBlockNow = { viewModel.openSubScreen(LauncherSubScreen.BLOCK_NOW) },
+                        onOpenWidgetsManager = {
+                            subScreenOrigin = DIR_NONE
+                            viewModel.openSubScreen(LauncherSubScreen.WIDGETS_MANAGER)
+                        },
+                        onOpenHabits = {
+                            subScreenOrigin = DIR_NONE
+                            viewModel.openSubScreen(LauncherSubScreen.HABIT_TRACKER)
+                        },
+                        onOpenBlockNow = {
+                            subScreenOrigin = DIR_NONE
+                            viewModel.openSubScreen(LauncherSubScreen.BLOCK_NOW)
+                        },
                         onTogglePrimaryHabitToday = viewModel::completePrimaryHabitToday,
                         onBuiltInWidgetDimensionsChange = viewModel::setBuiltInWidgetDimensions,
                         onHostedWidgetDimensionsChange = viewModel::setHostedWidgetDimensions,
                         onClose = viewModel::closeWidgetsDrawer,
+                        openOrigin = widgetsOrigin,
                     )
                 }
 
@@ -543,16 +601,20 @@ fun LauncherApp(
                             widgetsOrigin = drawerOrigin
                             viewModel.openWidgetsDrawer(focusSearch = false)
                         },
-                        onOpenSettings = viewModel::openSettings,
+                        onOpenSettings = {
+                            subScreenOrigin = DIR_NONE
+                            viewModel.openSettings()
+                        },
                         onClose = viewModel::closeDrawer,
+                        openOrigin = drawerOrigin,
                     )
                 }
 
                 // 5. Sub-screens (Settings + Digital Wellbeing + Widgets Manager)
                 AnimatedVisibility(
                     visible = state.activeSubScreen != null,
-                    enter = fadeIn(tween(200)),
-                    exit = fadeOut(tween(180)),
+                    enter = directionalEnterTransition(subScreenOrigin),
+                    exit = directionalExitTransition(subScreenOrigin),
                 ) {
                     when (state.activeSubScreen) {
                         LauncherSubScreen.SETTINGS -> SettingsScreen(
@@ -942,41 +1004,41 @@ fun LauncherApp(
 }
 
 private fun directionalEnterTransition(origin: Int) = when (origin) {
-    DIR_FROM_LEFT -> slideInHorizontally(
-        animationSpec = tween(durationMillis = 270, easing = FastOutSlowInEasing),
-        initialOffsetX = { -it },
-    ) + fadeIn(tween(180))
-    DIR_FROM_RIGHT -> slideInHorizontally(
-        animationSpec = tween(durationMillis = 270, easing = FastOutSlowInEasing),
-        initialOffsetX = { it },
-    ) + fadeIn(tween(180))
-    DIR_TOP_TO_BOTTOM -> slideInVertically(
-        animationSpec = tween(durationMillis = 270, easing = FastOutSlowInEasing),
-        initialOffsetY = { -it },
-    ) + fadeIn(tween(180))
-    else -> slideInVertically(
-        animationSpec = tween(durationMillis = 270, easing = FastOutSlowInEasing),
-        initialOffsetY = { it },
-    ) + fadeIn(tween(180))
+    DIR_NONE -> fadeIn(tween(200))
+    DIR_FROM_LEFT, DIR_FROM_RIGHT -> {
+        val (signX, _) = initialOffsetSignForOrigin(origin)
+        slideInHorizontally(
+            animationSpec = tween(durationMillis = 270, easing = FastOutSlowInEasing),
+            initialOffsetX = { it * signX },
+        ) + fadeIn(tween(180))
+    }
+    DIR_TOP_TO_BOTTOM, DIR_BOTTOM_TO_TOP -> {
+        val (_, signY) = initialOffsetSignForOrigin(origin)
+        slideInVertically(
+            animationSpec = tween(durationMillis = 270, easing = FastOutSlowInEasing),
+            initialOffsetY = { it * signY },
+        ) + fadeIn(tween(180))
+    }
+    else -> fadeIn(tween(200))
 }
 
 private fun directionalExitTransition(origin: Int) = when (origin) {
-    DIR_FROM_LEFT -> slideOutHorizontally(
-        animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing),
-        targetOffsetX = { -it },
-    ) + fadeOut(tween(160))
-    DIR_FROM_RIGHT -> slideOutHorizontally(
-        animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing),
-        targetOffsetX = { it },
-    ) + fadeOut(tween(160))
-    DIR_TOP_TO_BOTTOM -> slideOutVertically(
-        animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing),
-        targetOffsetY = { -it },
-    ) + fadeOut(tween(160))
-    else -> slideOutVertically(
-        animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing),
-        targetOffsetY = { it },
-    ) + fadeOut(tween(160))
+    DIR_NONE -> fadeOut(tween(180))
+    DIR_FROM_LEFT, DIR_FROM_RIGHT -> {
+        val (signX, _) = initialOffsetSignForOrigin(origin)
+        slideOutHorizontally(
+            animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing),
+            targetOffsetX = { it * signX },
+        ) + fadeOut(tween(160))
+    }
+    DIR_TOP_TO_BOTTOM, DIR_BOTTOM_TO_TOP -> {
+        val (_, signY) = initialOffsetSignForOrigin(origin)
+        slideOutVertically(
+            animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing),
+            targetOffsetY = { it * signY },
+        ) + fadeOut(tween(160))
+    }
+    else -> fadeOut(tween(180))
 }
 
 private fun launchVoiceSpeechIntent(

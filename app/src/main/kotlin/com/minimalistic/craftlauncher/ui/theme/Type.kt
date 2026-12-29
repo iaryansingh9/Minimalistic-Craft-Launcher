@@ -27,7 +27,6 @@ private val UltraLightFontFamily: FontFamily =
 
 fun resolveLauncherFontFamily(fontOption: FontFamilyOption): FontFamily =
     when (fontOption) {
-        FontFamilyOption.NOTHING_DOT -> NothingDotFontFamily
         FontFamilyOption.SANS_SERIF -> FontFamily.SansSerif
         FontFamilyOption.CONDENSED -> CondensedFontFamily
         FontFamilyOption.MONOSPACE -> FontFamily.Monospace
@@ -37,77 +36,76 @@ fun resolveLauncherFontFamily(fontOption: FontFamilyOption): FontFamily =
 
 fun buildLauncherTypography(
     fontScale: FontSizeScale = FontSizeScale.MEDIUM,
-    fontOption: FontFamilyOption = FontFamilyOption.NOTHING_DOT,
+    fontOption: FontFamilyOption = FontFamilyOption.SANS_SERIF,
 ): Typography {
     val s = fontScale.multiplier
-    val isDot = fontOption == FontFamilyOption.NOTHING_DOT
     val isLight = fontOption == FontFamilyOption.ULTRA_LIGHT
     val family = resolveLauncherFontFamily(fontOption)
 
     return Typography(
         displayLarge = TextStyle(
             fontFamily = family,
-            fontWeight = if (isDot) FontWeight.Normal else FontWeight.Light,
-            fontSize = ((if (isDot) 48f else 46f) * s).sp,
+            fontWeight = FontWeight.Light,
+            fontSize = (46f * s).sp,
             lineHeight = (54f * s).sp,
-            letterSpacing = if (isDot) 1.5.sp else (-1.5).sp,
+            letterSpacing = (-1.5).sp,
             fontFeatureSettings = "tnum",
         ),
         headlineMedium = TextStyle(
             fontFamily = family,
-            fontWeight = if (isDot || isLight) FontWeight.Normal else FontWeight.Bold,
+            fontWeight = if (isLight) FontWeight.Normal else FontWeight.Bold,
             fontSize = (28f * s).sp,
             lineHeight = (34f * s).sp,
-            letterSpacing = if (isDot) 0.8.sp else (-0.5).sp,
+            letterSpacing = (-0.5).sp,
         ),
         titleLarge = TextStyle(
             fontFamily = family,
-            fontWeight = if (isDot || isLight) FontWeight.Normal else FontWeight.SemiBold,
+            fontWeight = if (isLight) FontWeight.Normal else FontWeight.SemiBold,
             fontSize = (20f * s).sp,
             lineHeight = (26f * s).sp,
-            letterSpacing = if (isDot) 0.5.sp else 0.sp,
+            letterSpacing = 0.sp,
         ),
         titleMedium = TextStyle(
             fontFamily = family,
-            fontWeight = if (isDot || isLight) FontWeight.Normal else FontWeight.Medium,
+            fontWeight = if (isLight) FontWeight.Normal else FontWeight.Medium,
             fontSize = (17f * s).sp,
             lineHeight = (23f * s).sp,
-            letterSpacing = if (isDot) 0.4.sp else 0.1.sp,
+            letterSpacing = 0.1.sp,
         ),
         bodyLarge = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Normal,
             fontSize = (16f * s).sp,
             lineHeight = (22f * s).sp,
-            letterSpacing = if (isDot) 0.4.sp else 0.15.sp,
+            letterSpacing = 0.15.sp,
         ),
         bodyMedium = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Normal,
             fontSize = (13.5f * s).sp,
             lineHeight = (19f * s).sp,
-            letterSpacing = if (isDot) 0.35.sp else 0.15.sp,
+            letterSpacing = 0.15.sp,
         ),
         labelLarge = TextStyle(
             fontFamily = family,
-            fontWeight = if (isDot) FontWeight.Normal else FontWeight.SemiBold,
+            fontWeight = FontWeight.SemiBold,
             fontSize = (13f * s).sp,
             lineHeight = (16f * s).sp,
-            letterSpacing = if (isDot) 1.0.sp else 0.9.sp,
+            letterSpacing = 0.9.sp,
         ),
         labelMedium = TextStyle(
             fontFamily = family,
-            fontWeight = if (isDot) FontWeight.Normal else FontWeight.Medium,
+            fontWeight = FontWeight.Medium,
             fontSize = (12f * s).sp,
             lineHeight = (16f * s).sp,
-            letterSpacing = if (isDot) 0.5.sp else 0.35.sp,
+            letterSpacing = 0.35.sp,
         ),
         labelSmall = TextStyle(
             fontFamily = family,
-            fontWeight = if (isDot) FontWeight.Normal else FontWeight.SemiBold,
+            fontWeight = FontWeight.SemiBold,
             fontSize = (11f * s).sp,
             lineHeight = (14f * s).sp,
-            letterSpacing = if (isDot) 1.0.sp else 1.0.sp,
+            letterSpacing = 1.0.sp,
         ),
     )
 }
