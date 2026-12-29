@@ -50,6 +50,7 @@ import com.minimalistic.craftlauncher.data.model.WallpaperPreset
 import com.minimalistic.craftlauncher.data.model.WidgetSize
 import com.minimalistic.craftlauncher.data.repository.AppsRepository
 import com.minimalistic.craftlauncher.data.repository.PreferencesRepository
+import com.minimalistic.craftlauncher.data.repository.SwipeLaunchDirection
 import com.minimalistic.craftlauncher.data.repository.UsageStatsRepository
 import com.minimalistic.craftlauncher.service.WellbeingRuntimeState
 import com.minimalistic.craftlauncher.ui.components.AppLockSecurity
@@ -479,7 +480,10 @@ class LauncherViewModel(
         selectedAppShortcuts.value = emptyList()
     }
 
-    fun launchApp(app: AppInfo) {
+    fun launchApp(
+        app: AppInfo,
+        slideDirection: SwipeLaunchDirection = SwipeLaunchDirection.NONE,
+    ) {
         val prefs = uiState.value.preferences
         // 1. Check active Block Now & Blocking Schedules
         val activeBlock = LauncherUtils.evaluateActiveBlock(
@@ -498,7 +502,7 @@ class LauncherViewModel(
             return
         }
 
-        continueAppLaunchAfterLock(app)
+        continueAppLaunchAfterLock(app, slideDirection)
     }
 
     fun verifyAppLockPin(pin: String): Boolean {
@@ -521,7 +525,10 @@ class LauncherViewModel(
         pendingLockedApp.value = null
     }
 
-    private fun continueAppLaunchAfterLock(app: AppInfo) {
+    private fun continueAppLaunchAfterLock(
+        app: AppInfo,
+        slideDirection: SwipeLaunchDirection = SwipeLaunchDirection.NONE,
+    ) {
         val prefs = uiState.value.preferences
         if (prefs.mindfulLaunchDelayEnabled &&
             app.packageName in prefs.mindfulMonitoredPackages &&
@@ -530,7 +537,7 @@ class LauncherViewModel(
             mindfulPromptApp.value = app
             return
         }
-        launchAppDirectly(app)
+        launchAppDirectly(app, slideDirection)
     }
 
     fun proceedAfterMindfulDelay(app: AppInfo) {
@@ -553,8 +560,11 @@ class LauncherViewModel(
         blockedIntercept.value = null
     }
 
-    private fun launchAppDirectly(app: AppInfo) {
-        val launched = appsRepository.launchApp(app)
+    private fun launchAppDirectly(
+        app: AppInfo,
+        slideDirection: SwipeLaunchDirection = SwipeLaunchDirection.NONE,
+    ) {
+        val launched = appsRepository.launchAppWithSlide(app, slideDirection)
         if (launched) {
             if (isDrawerOpen.value || isWidgetsDrawerOpen.value) {
                 isDrawerOpen.value = false
@@ -642,12 +652,30 @@ class LauncherViewModel(
         }
     }
 
-    fun onSwipeUpGesture() = executeGestureAction(uiState.value.preferences.swipeUpGesture)
-    fun onSwipeDownGesture() = executeGestureAction(uiState.value.preferences.swipeDownGesture)
-    fun onSwipeLeftGesture() = executeGestureAction(uiState.value.preferences.swipeLeftGesture)
-    fun onSwipeRightGesture() = executeGestureAction(uiState.value.preferences.swipeRightGesture)
+    fun onSwipeUpGesture() = executeGestureAction(
+        uiState.value.preferences.swipeUpGesture,
+        SwipeLaunchDirection.BOTTOM_TO_TOP,
+    )
 
-    private fun executeGestureAction(action: GestureAction) {
+    fun onSwipeDownGesture() = executeGestureAction(
+        uiState.value.preferences.swipeDownGesture,
+        SwipeLaunchDirection.TOP_TO_BOTTOM,
+    )
+
+    fun onSwipeLeftGesture() = executeGestureAction(
+        uiState.value.preferences.swipeLeftGesture,
+        SwipeLaunchDirection.FROM_RIGHT,
+    )
+
+    fun onSwipeRightGesture() = executeGestureAction(
+        uiState.value.preferences.swipeRightGesture,
+        SwipeLaunchDirection.FROM_LEFT,
+    )
+
+    private fun executeGestureAction(
+        action: GestureAction,
+        slideDirection: SwipeLaunchDirection = SwipeLaunchDirection.NONE,
+    ) {
         when (action.type) {
             GestureActionType.OPEN_DRAWER -> openDrawer(focusSearch = false)
             GestureActionType.OPEN_WIDGETS_DRAWER -> openWidgetsDrawer(focusSearch = true)
@@ -665,9 +693,9 @@ class LauncherViewModel(
                 val pkg = action.packageName.orEmpty()
                 val target = uiState.value.installedApps.firstOrNull { it.packageName == pkg }
                 if (target != null) {
-                    launchApp(target)
-                } else if (pkg.isNotBlank() && appsRepository.launchPackage(pkg)) {
-                    // Launched package outside launcher drawer
+                    launchApp(target, slideDirection)
+                } else if (pkg.isNotBlank() && appsRepository.launchPackageWithSlide(pkg, slideDirection)) {
+                    // Launched package outside launcher drawer with matching slide direction
                 } else {
                     _events.tryEmit(LauncherEvent.ShowMessage("App unavailable for gesture shortcut"))
                 }
@@ -1133,6 +1161,7 @@ class LauncherViewModel(
     }
 
     fun openDeviceSettings() { appsRepository.openDeviceSettings() }
+    fun openOwnAppInfo() { appsRepository.openOwnAppInfo() }
     fun openLanguageSettings() { appsRepository.openLanguageSettings() }
     fun openWallpaperPicker() {
         if (!appsRepository.openWallpaperPicker()) {

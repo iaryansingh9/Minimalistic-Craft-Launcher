@@ -8,6 +8,14 @@ import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.SearchEngine
 import kotlinx.coroutines.flow.Flow
 
+enum class SwipeLaunchDirection {
+    NONE,
+    FROM_LEFT,
+    FROM_RIGHT,
+    BOTTOM_TO_TOP,
+    TOP_TO_BOTTOM,
+}
+
 /**
  * Offline source of truth for launchable apps, device search providers, shortcuts, media controls, and launcher intents.
  */
@@ -18,9 +26,21 @@ interface AppsRepository {
 
     fun launchApp(app: AppInfo): Boolean
 
+    fun launchAppWithSlide(
+        app: AppInfo,
+        slideDirection: SwipeLaunchDirection = SwipeLaunchDirection.NONE,
+    ): Boolean = launchApp(app)
+
     fun launchPackage(packageName: String): Boolean
 
+    fun launchPackageWithSlide(
+        packageName: String,
+        slideDirection: SwipeLaunchDirection = SwipeLaunchDirection.NONE,
+    ): Boolean = launchPackage(packageName)
+
     fun openAppInfo(packageName: String): Boolean
+
+    fun openOwnAppInfo(): Boolean = false
 
     fun requestUninstall(packageName: String): Boolean
 

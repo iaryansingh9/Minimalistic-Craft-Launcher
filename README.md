@@ -1,12 +1,12 @@
 # Minimalistic Craft Launcher — Free Minimalist Android Launcher (100% Offline)
 
 <p align="center">
-  <strong>A free, open-source Minimalist Android Launcher &amp; Digital Wellbeing home screen built with Kotlin, Jetpack Compose, and Material 3 by <a href="https://github.com/iaryansingh9">Aryan Singh (@iaryansingh9)</a> — 100% offline with zero internet permissions, zero ads, and zero tracking.</strong>
+  <strong>A free, open-source Minimalist Android Launcher &amp; Digital Wellbeing home screen built with Kotlin, Jetpack Compose, and Material 3 by <a href="https://github.com/iaryansingh9">AryanCraft (@iaryansingh9)</a> — 100% offline with zero internet permissions, zero ads, and zero tracking.</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases/latest">
-    <img alt="Latest Release v2.5.0" src="https://img.shields.io/badge/Release-v2.5.0-000000?style=flat-square&logo=github" />
+    <img alt="Latest Release v2.6.0" src="https://img.shields.io/badge/Release-v2.6.0-000000?style=flat-square&logo=github" />
   </a>
   <a href="https://iaryansingh9.github.io/Minimalistic-Craft-Launcher/">
     <img alt="Official Website" src="https://img.shields.io/badge/Website-iaryansingh9.github.io-059669?style=flat-square&logo=googlechrome" />
@@ -17,56 +17,73 @@
   <img alt="100% Offline" src="https://img.shields.io/badge/Network-0%25%20Internet%20Permission-059669?style=flat-square" />
 </p>
 
+> [!IMPORTANT]
+> ### Important Before Installing (Google Play Protect & Android 13+ Restricted Settings)
+> **1. Google Play Protect Warning During APK Install:**  
+> Because **Minimalistic Craft Launcher** is a **100% offline open-source GitHub release (not distributed on Google Play)** and requests **Usage Access / Accessibility ("Precision Mode")** locally with **0 `INTERNET` permissions**, Google Play Protect may warn *"Unsafe app blocked"* or block the APK until allowed.
+> - **Option A (Quick):** On the Play Protect dialog, tap **More details → Install anyway**.
+> - **Option B (If blocked without "Install anyway"):** Open **Google Play Store → Profile icon (top-right) → Play Protect → Settings ⚙️ → Turn OFF "Scan apps with Play Protect"** temporarily → Install the APK → You may turn Play Protect back ON afterward.
+>
+> **2. Android 13 / 14 / 15+ "Restricted Settings" (Usage Access & Precision Mode Greyed Out):**  
+> After installing, Android locks Usage Access, Accessibility, and Notification Listener for sideloaded APKs until you unlock Restricted Settings once (our in-app **Onboarding** & **Settings → Restricted settings guide** also walk you through this with a 1-tap **Open App Info** button):
+> 1. Tap **Grant Usage Access** once (or **Enable Precision Mode**) so Android registers the request.
+> 2. Open **App Info** (via the **Open App Info** button inside our guide or long-press app icon → App info).
+> 3. Tap **`⋮` (three dots in top-right)** → **Allow restricted settings** → verify PIN/Fingerprint.
+> 4. Return to Usage Access / Accessibility and toggle it ON normally.
+
 ---
 
 ## About the App
 
 Looking for a lightweight, **free Android launcher**, **minimalist phone launcher**, or **distraction-free home screen** without subscriptions, accounts, telemetry, or battery drain?
 
-**Minimalistic Craft Launcher** combines the clean calm of a **Minimalist Phone launcher** with the power-user polish of **OpenLauncher**, enlarged balanced ring & outline clocks (`Minimal Sans` default typography), an **Open A–Z Directory Drawer**, **Force Outline monochrome icons**, **Clean Empty Home Canvas** mode, **Mindful Launch Delay (`7s -> 0s`)**, and **YouTube Shorts / Instagram Reels blocking** — all strictly on your device with **zero `INTERNET` permissions**.
+**Minimalistic Craft Launcher** combines the calm minimalism of a **Minimalist Phone launcher** with balanced **Medium Circle** & outline clocks (`Minimal Sans` typography), safe cutout-aware clock spacing with a **Clock vertical position** slider, an **Open A–Z Directory Drawer**, **Force Outline monochrome icons**, **Clean Empty Home Canvas** mode, **Mindful Launch Delay (`7s -> 0s`)**, and **YouTube Shorts / Instagram Reels blocking** — all strictly on your device with **zero `INTERNET` permissions**.
 
 ### Who Is It For?
-- **Minimalists & Focus Seekers**: Ultra-clean Home screen free from top cutout clutter, Home settings gears, calendar strips, and noisy badges — paired with enlarged clocks, text-first or Forced Outline icons, invisible circular corner triggers, and a Swipe-Up Widgets Drawer.
+- **Minimalists & Focus Seekers**: Ultra-clean Home screen with safe notch/status-bar clearance, medium-proportioned clock rings, customizable clock vertical positioning, text-first or Forced Outline icons, invisible circular corner triggers, and a Swipe-Up Widgets Drawer.
 - **Privacy-First Android Users**: 100% offline free Android launcher with zero Firebase, zero ads, zero telemetry, and zero network access (`aapt2` verified).
 - **Digital Wellbeing Builders**: Built-in **7-second Mindful Launch Delay**, persistent anti-cheat floating session bars, **1h–30d App Blocking**, **Shorts & Reels blocker**, local screen-time trends, and PIN/Biometric **App Lock**.
 
 ---
 
-## What's New & Key Features (`v2.5.0`)
+## What's New & Key Features (`v2.6.0`)
 
-### 1. Enlarged Balanced Home Clock & Distraction-Free Home
-- **Full-Balance Top Clock**: Clean top spacing without camera cutout rings or popups — featuring enlarged clock ring containers and crisp display typography (`Outline Bold`, `Minimal Ring`, `Orbital Chrono`, `Dual Split`, `Capsule`, `Pill Digital`, and `Stacked Bold`).
-- **Clean Empty Home Canvas**: Blank minimal Home toggle hides Clock, Search Bar, and Favorites in one tap; Home Search stays spotless without extra gear icons.
-- **Full-Screen Directional Gestures**: Swipe Up (bottom-to-top), Down (top-to-bottom), **from Left** (`Left → Right`), and **from Right** (`Right → Left`) reliably from anywhere on the Home Screen — including dead center over Clock, Favorites, or Widgets — with matching edge-matched slide transitions and opposite-direction back-swipe closing.
+### 1. Balanced Medium Clock, Safe Top Spacing & Distraction-Free Home
+- **No Top Frame Clipping + Clock Vertical Position**: Added `displayCutoutPadding()`, safe top clearance even when the status bar is hidden on Home, stroke padding on `Outline Bold`, and a **Clock vertical position** slider in **Settings → Appearance** so the clock never touches or clips past the top bezel.
+- **Refined Medium Ring Radius**: Updated the default circle clock container from oversized `276dp` to a balanced **Medium Circle (`196dp`)** (`Smooth Oval`, `Slim Horizontal Capsule`, and `Wide Stadium` proportionally tightened too) with cleanly scaled inner typography.
+- **Full-Screen Directional Gestures (`←`, `→`, `↑`, `↓`)**: Swipe anywhere across Home — including dead center over Clock, Favorites, or Widgets — with matching edge-matched slide transitions for both in-launcher drawers AND launched external apps (e.g., Phone, Voice search), plus opposite-direction back-swipe closing and clearer **`Swipe from Right (←)`** / **`Swipe from Left (→)`** settings labels.
 - **Invisible Circular Corner Triggers**: Swipe past the invisible circular trigger radius around bottom-left **Phone** and bottom-right **Camera** icons in any direction for deliberate zero-accidental launches.
 - **Universal Charging Indicators**: Works seamlessly on every clock style — ring styles animate on the perimeter (**Breathing Glow**, **Clean Orbit**, **Aurora Wave**, **Kinetic Ribbon**, **Static**), while non-ring clocks show an integrated minimal charging line underneath.
 
-### 2. Unified Local Search Bar, Voice Search & Ask Gemini
+### 2. In-App Restricted Settings Guide & Guided Setup
+- **Onboarding & Settings Helper**: Built-in **Restricted Settings Guide (Android 13–15+)** inside **Onboarding** (Usage Access, Precision Mode Accessibility, Notification Filter) AND right inside **Settings** with a step-by-step example and one-tap **Open App Info (`⋮`)** launcher.
+
+### 3. Unified Local Search Bar, Voice Search & Ask Gemini
 - **All-in-One Search Bar**: Search **installed apps**, **app shortcuts**, **device contacts**, **local device files**, and **web engines** (**DuckDuckGo**, **Google**, **Startpage**, **Brave Search**, **Kagi**) from one bar — plus **`RECORD_AUDIO` Voice Search** mic button.
 - **Search Modes & Flexible Placement**: Choose **Off**, **Unified Search**, or **Ask Gemini**; place the bar **Below Clock** or at **Home Bottom** (and **Top** or **Bottom** in the App Drawer, where the Settings button sits cleanly beside Search).
 
-### 3. Built-in Outline Icon Pack (`Force Outline`) & App Options Menu
+### 4. Built-in Outline Icon Pack (`Force Outline`) & App Options Menu
 - **Force Outline Icon Processor**: Included white monochrome **Outline Icon Pack** plus an algorithmic **Force Outline** mode that automatically converts 1st-party and 3rd-party icons into matching white line-art icons.
 - **Long-Press / Context Bottom Sheet & App Lock**: Pin/Unpin favorites, launch **App Shortcuts**, **Rename** apps locally, pick per-app **Icon Overrides**, **Hide from Drawer**, protect sensitive apps with **App Lock (PIN + Biometric)**, or view App Info / Uninstall.
 
-### 4. Dual App Drawer (`Open A–Z Directory` + Classic / Grid) & Swipe-Up Widgets Drawer
+### 5. Dual App Drawer (`Open A–Z Directory` + Classic / Grid) & Swipe-Up Widgets Drawer
 - **Two Complete Drawer Experiences**: Switch between **Classic Text List** / **List + Icons** / **3–5 Grid Columns** and the **OpenLauncher-style A–Z App Directory** with a smooth floating **circular letter bubble** and right-edge A–Z fast-scroll index rail.
 - **Clean Header & Bottom Widgets Sheet**: Top header without `WIDGETS`/`HOME` clutter buttons; swipe up for your **Search & Custom Corner-Drag Widgets Drawer** (To-Do / Goal dot matrix, Battery ring, Screen Usage Today & Android AppWidgets).
 
-### 5. Fixed Mindful Delay Timer (`7s -> 0s`), Anti-Cheat Bars & Shorts Blocker
+### 6. Fixed Mindful Delay Timer (`7s -> 0s`), Anti-Cheat Bars & Shorts Blocker
 - **Reliable `CountDownTimer` & Zero-Flicker Grace Period**: Mindful Launch Delay ticks `7s -> 6s -> ... -> 0s` on Android's Main thread, ignores repeated Accessibility window/content events while visible or within a 3-minute session grace period, and resets cleanly only when returning to Home (or tapping `CLOSE`).
 - **4 Scoped Floating Progress Bar Styles**: **Slim Edge Line**, **Corner Pill**, **Segmented Blocks**, and **Minimal Horizon Fade** strictly inside monitored apps.
 - **Precision Short Videos / Reels Blocker (`ShortVideoDetector`)**: Blocks **YouTube Shorts**, **Instagram Reels**, **Facebook Reels**, and **Snapchat Spotlight** while letting normal long YouTube videos play uninterrupted.
 - **1h–30d Block Now, Blocking Schedules, Notification Filter & Goal Dot Matrix**: Full-screen `"Ouch!"` detox intercept, recurring `M–S` blocking schedules, local SQLite notification filter inbox, and 7-day Screen Time analytics.
 
-### 6. Developer Credit & Official Website Links Inside "About"
-- Open **Settings → System → About Minimalistic Craft** inside the app to view version details, offline privacy guarantees, and one-tap links to **Aryan Singh (`@iaryansingh9`)**, the **GitHub Repository**, and the **Official Website**.
+### 7. Developer Credit & Official Website Links Inside "About"
+- Open **Settings → System → About Minimalistic Craft** inside the app to view version details, offline privacy guarantees, and one-tap links to **AryanCraft (`@iaryansingh9`)**, the **GitHub Repository**, and the **Official Website**.
 
 ---
 
 ## Screenshots / Preview
 
-| Clean Home & Enlarged Clock | Clean A–Z Drawer & Outline Icons | Unified Local Search & Widgets |
+| Clean Home & Medium Clock Ring | Clean A–Z Drawer & Outline Icons | Unified Local Search & Widgets |
 | :---: | :---: | :---: |
 | ![Home Screen](assets/screenshots/home_screen.png) | ![App Drawer](assets/screenshots/app_drawer.png) | ![Unified Search & Widgets](assets/screenshots/search.png) |
 
@@ -94,11 +111,15 @@ Every advanced permission is optional and processed **100% locally**. Zero `INTE
 
 ## Download & Installation Guide (Free APK)
 
+> [!WARNING]
+> **Play Protect Notice:** Because this open-source APK is hosted on GitHub (not Play Store) and uses offline **Usage Access / Accessibility** features, **Google Play Protect** may prompt or block install unless you tap **More details → Install anyway**, or temporarily turn **OFF** *"Scan apps with Play Protect"* in **Play Store → Profile → Play Protect → Settings ⚙️** during installation.
+
 Works on any **Android 8.0 (Oreo / API 26)** or newer phone or tablet:
 
-1. **Download the APK**: Visit **[Latest Release (v2.5.0)](https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases/latest)** (or **[v2.5.0 Tag](https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases/tag/v2.5.0)**) and download **`Minimalistic-Craft-Launcher-v2.5.0-debug.apk`**.
-2. **Allow Unknown Apps**: Open the downloaded `.apk` from your browser or **Files** app → tap **Settings** → enable **Allow from this source**.
-3. **Install & Set Default Launcher**: Tap **Install**, launch **Minimalistic Craft Launcher**, complete any optional permissions you want enabled, then set **Settings → Apps → Default apps → Home app → Minimalistic Craft Launcher**.
+1. **Download the APK**: Visit **[Latest Release (v2.6.0)](https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases/latest)** (or **[v2.6.0 Tag](https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases/tag/v2.6.0)**) and download **`Minimalistic-Craft-Launcher-v2.6.0-debug.apk`**.
+2. **Allow Unknown Apps & Play Protect**: Open the downloaded `.apk` from your browser or **Files** app → enable **Allow from this source** → if Play Protect appears, tap **More details → Install anyway** (or pause Play Protect scanning temporarily in Play Store Settings while installing).
+3. **Allow Restricted Permissions (Android 13+)**: During Setup (or **Settings → Restricted settings guide**), tap **Open App Info** → **`⋮`** (top-right) → **Allow restricted settings**, then switch on **Usage Access**, **Display Over Other Apps**, and **Precision Mode**.
+4. **Set Default Launcher**: Go to **Settings → Apps → Default apps → Home app → Minimalistic Craft Launcher**.
 
 ---
 
@@ -169,7 +190,7 @@ app/src/main/kotlin/com/minimalistic/craftlauncher/
 
 ## Author, Website & License
 
-- **Developer**: **Aryan Singh** ([@iaryansingh9](https://github.com/iaryansingh9))
+- **Developer**: **AryanCraft** ([@iaryansingh9](https://github.com/iaryansingh9))
 - **Official Website**: **[https://iaryansingh9.github.io/Minimalistic-Craft-Launcher/](https://iaryansingh9.github.io/Minimalistic-Craft-Launcher/)**
 - **Source & Releases**: **[https://github.com/iaryansingh9/Minimalistic-Craft-Launcher](https://github.com/iaryansingh9/Minimalistic-Craft-Launcher)**
 - **License**: 100% Free & Open Source under the [MIT License](LICENSE).

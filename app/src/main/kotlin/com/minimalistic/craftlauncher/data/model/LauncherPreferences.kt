@@ -92,7 +92,7 @@ data class LauncherPreferences(
     val clockFontFamily: FontFamilyOption? = null,
     val clockHidden: Boolean = false,
     val clockOffsetXFraction: Float = 0f,
-    val clockOffsetYFraction: Float = 0f,
+    val clockOffsetYFraction: Float = 0.08f,
     val homeRingMode: HomeRingMode = HomeRingMode.BATTERY,
     val showBatteryRing: Boolean = true,
     val showDayRemainingRing: Boolean = false,

@@ -100,6 +100,7 @@ import com.minimalistic.craftlauncher.ui.components.MinimalSectionCard
 import com.minimalistic.craftlauncher.ui.components.MinimalSwitchRow
 import com.minimalistic.craftlauncher.ui.components.MinimalTopBar
 import com.minimalistic.craftlauncher.ui.launcher.LauncherSubScreen
+import com.minimalistic.craftlauncher.ui.onboarding.RestrictedSettingsGuideDialog
 import com.minimalistic.craftlauncher.ui.theme.launcherBackdropColor
 import kotlin.math.roundToInt
 
@@ -139,6 +140,7 @@ private enum class SettingsDialogType {
     LOCKED_APPS,
     APP_LOCK_PIN,
     LANGUAGE,
+    RESTRICTED_SETTINGS_GUIDE,
     ABOUT,
     RESET_CONFIRM,
 }
@@ -257,6 +259,9 @@ fun SettingsScreen(
     onRequestFilesPermission: () -> Unit,
     onRequestCalendarPermission: () -> Unit,
     onResetPreferences: () -> Unit,
+    onOpenAppInfo: () -> Unit = {},
+    onOpenUsageAccess: () -> Unit = {},
+    onOpenAccessibility: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -367,6 +372,17 @@ fun SettingsScreen(
                             onClick = onOpenColorCorrectionSettings,
                         )
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsActionRow(
+                        iconRes = R.drawable.ic_shield,
+                        title = "Restricted settings guide (Android 13+)",
+                        subtitle = if (permissionStatus.usageAccess && permissionStatus.accessibilityPrecision) {
+                            "Restricted permissions unlocked"
+                        } else {
+                            "Tap here if Usage Access or Accessibility is greyed out"
+                        },
+                        onClick = { activeDialog = SettingsDialogType.RESTRICTED_SETTINGS_GUIDE },
+                    )
                 }
             }
 
@@ -461,6 +477,16 @@ fun SettingsScreen(
                         checked = preferences.clockHidden,
                         onCheckedChange = onClockHiddenChange,
                     )
+                    if (!preferences.clockHidden) {
+                        SettingsSliderRow(
+                            title = "Clock vertical position (${(preferences.clockOffsetYFraction * 100).roundToInt()}% down)",
+                            value = preferences.clockOffsetYFraction.coerceIn(0f, 0.38f),
+                            range = 0f..0.38f,
+                            onValueChange = { newY ->
+                                onClockPositionChange(preferences.clockOffsetXFraction, newY)
+                            },
+                        )
+                    }
                     SettingsValueRow(
                         title = "Clock font",
                         value = preferences.clockFontFamily?.label ?: "Follow launcher font",
@@ -715,22 +741,22 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsValueRow(
-                        title = "Swipe up (Bottom → Top ↑)",
+                        title = "Swipe Up (↑)",
                         value = formatGestureActionLabel(preferences.swipeUpGesture, installedApps),
                         onClick = { activeDialog = SettingsDialogType.SWIPE_UP_GESTURE },
                     )
                     SettingsValueRow(
-                        title = "Swipe down (Top → Bottom ↓)",
+                        title = "Swipe Down (↓)",
                         value = formatGestureActionLabel(preferences.swipeDownGesture, installedApps),
                         onClick = { activeDialog = SettingsDialogType.SWIPE_DOWN_GESTURE },
                     )
                     SettingsValueRow(
-                        title = "Swipe from Right (Right → Left ←)",
+                        title = "Swipe from Right (←)",
                         value = formatGestureActionLabel(preferences.swipeLeftGesture, installedApps),
                         onClick = { activeDialog = SettingsDialogType.SWIPE_LEFT_GESTURE },
                     )
                     SettingsValueRow(
-                        title = "Swipe from Left (Left → Right →)",
+                        title = "Swipe from Left (→)",
                         value = formatGestureActionLabel(preferences.swipeRightGesture, installedApps),
                         onClick = { activeDialog = SettingsDialogType.SWIPE_RIGHT_GESTURE },
                     )
@@ -801,6 +827,11 @@ fun SettingsScreen(
                         title = "Permission setup & Precision Mode",
                         value = "${permissionStatus.grantedCount}/5 granted",
                         onClick = { onOpenSubScreen(LauncherSubScreen.ONBOARDING) },
+                    )
+                    SettingsValueRow(
+                        title = "Restricted settings guide (Android 13+)",
+                        value = "How to unlock",
+                        onClick = { activeDialog = SettingsDialogType.RESTRICTED_SETTINGS_GUIDE },
                     )
                     SettingsValueRow(
                         title = "Set as default launcher",
@@ -1110,7 +1141,7 @@ fun SettingsScreen(
             },
         )
         SettingsDialogType.SWIPE_UP_GESTURE -> GestureActionChooserDialog(
-            title = "Swipe up (Bottom → Top ↑)",
+            title = "Swipe Up (↑)",
             currentAction = preferences.swipeUpGesture,
             installedApps = installedApps,
             onDismiss = { activeDialog = null },
@@ -1120,7 +1151,7 @@ fun SettingsScreen(
             },
         )
         SettingsDialogType.SWIPE_DOWN_GESTURE -> GestureActionChooserDialog(
-            title = "Swipe down (Top → Bottom ↓)",
+            title = "Swipe Down (↓)",
             currentAction = preferences.swipeDownGesture,
             installedApps = installedApps,
             onDismiss = { activeDialog = null },
@@ -1130,7 +1161,7 @@ fun SettingsScreen(
             },
         )
         SettingsDialogType.SWIPE_LEFT_GESTURE -> GestureActionChooserDialog(
-            title = "Swipe from Right (Right → Left ←)",
+            title = "Swipe from Right (←)",
             currentAction = preferences.swipeLeftGesture,
             installedApps = installedApps,
             onDismiss = { activeDialog = null },
@@ -1140,7 +1171,7 @@ fun SettingsScreen(
             },
         )
         SettingsDialogType.SWIPE_RIGHT_GESTURE -> GestureActionChooserDialog(
-            title = "Swipe from Left (Left → Right →)",
+            title = "Swipe from Left (→)",
             currentAction = preferences.swipeRightGesture,
             installedApps = installedApps,
             onDismiss = { activeDialog = null },
@@ -1181,6 +1212,18 @@ fun SettingsScreen(
             },
             onDismiss = { activeDialog = null },
         )
+        SettingsDialogType.RESTRICTED_SETTINGS_GUIDE -> RestrictedSettingsGuideDialog(
+            onOpenAppInfo = onOpenAppInfo,
+            onOpenCurrentPermission = {
+                activeDialog = null
+                if (!permissionStatus.usageAccess) {
+                    onOpenUsageAccess()
+                } else {
+                    onOpenAccessibility()
+                }
+            },
+            onDismiss = { activeDialog = null },
+        )
         SettingsDialogType.ABOUT -> AlertDialog(
             onDismissRequest = { activeDialog = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1195,7 +1238,7 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "DEVELOPED BY ARYAN SINGH (@iaryansingh9)",
+                            text = "DEVELOPED BY ARYANCRAFT (@iaryansingh9)",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary,
                         )

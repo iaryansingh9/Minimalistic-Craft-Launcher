@@ -121,7 +121,7 @@ enum class HomeRingMode(val label: String, val subtitle: String) {
 }
 
 enum class ClockRingShape(val label: String) {
-    CIRCLE("Large Circle"),
+    CIRCLE("Medium Circle"),
     HORIZONTAL_CAPSULE("Slim Horizontal Capsule"),
     SMOOTH_OVAL("Smooth Oval Halo"),
     WIDE_STADIUM("Wide Stadium"),

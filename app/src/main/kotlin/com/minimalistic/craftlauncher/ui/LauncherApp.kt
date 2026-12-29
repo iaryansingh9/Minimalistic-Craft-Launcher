@@ -737,6 +737,9 @@ fun LauncherApp(
                                 calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
                             },
                             onResetPreferences = viewModel::resetPreferences,
+                            onOpenAppInfo = viewModel::openOwnAppInfo,
+                            onOpenUsageAccess = viewModel::openUsageAccessSettings,
+                            onOpenAccessibility = viewModel::openAccessibilitySettings,
                         )
 
                         LauncherSubScreen.ONBOARDING -> OnboardingScreen(
@@ -747,6 +750,7 @@ fun LauncherApp(
                             onRequestNotificationListener = viewModel::openNotificationListenerSettings,
                             onRequestBatteryOptimization = viewModel::openBatteryOptimizationSettings,
                             onFinishSetup = viewModel::completeOnboarding,
+                            onOpenAppInfo = viewModel::openOwnAppInfo,
                         )
 
                         LauncherSubScreen.MINDFUL_DELAY -> MindfulDelayScreen(
@@ -1008,16 +1012,16 @@ private fun directionalEnterTransition(origin: Int) = when (origin) {
     DIR_FROM_LEFT, DIR_FROM_RIGHT -> {
         val (signX, _) = initialOffsetSignForOrigin(origin)
         slideInHorizontally(
-            animationSpec = tween(durationMillis = 270, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
             initialOffsetX = { it * signX },
-        ) + fadeIn(tween(180))
+        ) + fadeIn(tween(120), initialAlpha = 0.88f)
     }
     DIR_TOP_TO_BOTTOM, DIR_BOTTOM_TO_TOP -> {
         val (_, signY) = initialOffsetSignForOrigin(origin)
         slideInVertically(
-            animationSpec = tween(durationMillis = 270, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
             initialOffsetY = { it * signY },
-        ) + fadeIn(tween(180))
+        ) + fadeIn(tween(120), initialAlpha = 0.88f)
     }
     else -> fadeIn(tween(200))
 }
@@ -1027,16 +1031,16 @@ private fun directionalExitTransition(origin: Int) = when (origin) {
     DIR_FROM_LEFT, DIR_FROM_RIGHT -> {
         val (signX, _) = initialOffsetSignForOrigin(origin)
         slideOutHorizontally(
-            animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
             targetOffsetX = { it * signX },
-        ) + fadeOut(tween(160))
+        ) + fadeOut(tween(220), targetAlpha = 0.85f)
     }
     DIR_TOP_TO_BOTTOM, DIR_BOTTOM_TO_TOP -> {
         val (_, signY) = initialOffsetSignForOrigin(origin)
         slideOutVertically(
-            animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
             targetOffsetY = { it * signY },
-        ) + fadeOut(tween(160))
+        ) + fadeOut(tween(220), targetAlpha = 0.85f)
     }
     else -> fadeOut(tween(180))
 }

@@ -16,7 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +51,7 @@ private data class OnboardingStepInfo(
     val subtitle: String,
     val privacyNote: String,
     val buttonText: String,
+    val mayRequireRestrictedUnblock: Boolean = false,
 )
 
 @Composable
@@ -57,9 +63,11 @@ fun OnboardingScreen(
     onRequestNotificationListener: () -> Unit,
     onRequestBatteryOptimization: () -> Unit,
     onFinishSetup: () -> Unit,
+    onOpenAppInfo: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var currentStep by remember { mutableIntStateOf(0) }
+    var showRestrictedGuide by remember { mutableStateOf(false) }
 
     val steps = listOf(
         OnboardingStepInfo(
@@ -67,6 +75,7 @@ fun OnboardingScreen(
             subtitle = "Track daily, 7-day, and 30-day Screen Time and most-used app breakdowns offline on your phone.",
             privacyNote = "Reads local PACKAGE_USAGE_STATS only. Nothing leaves your device.",
             buttonText = "GRANT USAGE ACCESS",
+            mayRequireRestrictedUnblock = true,
         ),
         OnboardingStepInfo(
             title = "Display Over Other Apps",
@@ -79,12 +88,14 @@ fun OnboardingScreen(
             subtitle = "Detect opened distracting apps, block YouTube Shorts & Instagram Reels tabs, and enable Double-Tap to Lock.",
             privacyNote = "Runs 100% locally on-device with zero internet permissions or cloud sync.",
             buttonText = "ENABLE PRECISION MODE",
+            mayRequireRestrictedUnblock = true,
         ),
         OnboardingStepInfo(
             title = "Notification Filter",
             subtitle = "Quietly intercept distracting notifications into a calm local inbox you check only when ready.",
             privacyNote = "Filtered notifications are stored locally in on-device SQLite.",
             buttonText = "ALLOW NOTIFICATION ACCESS",
+            mayRequireRestrictedUnblock = true,
         ),
         OnboardingStepInfo(
             title = "Unrestricted Battery",
@@ -148,7 +159,10 @@ fun OnboardingScreen(
 
         // Main Step Card
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             MinimalSectionCard(
@@ -238,7 +252,7 @@ fun OnboardingScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 OutlinedPillButton(
                     text = if (isCurrentGranted) "OPEN SETTINGS AGAIN" else stepInfo.buttonText,
@@ -254,9 +268,62 @@ fun OnboardingScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                if (stepInfo.mayRequireRestrictedUnblock) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "Toggle greyed out? (Android 13+ Restricted Setting)",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = "Tap Open App Info → top-right ⋮ menu → Allow restricted settings → come back & toggle ON.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                TextButton(onClick = onOpenAppInfo) {
+                                    Text(
+                                        text = "OPEN APP INFO (⋮)",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                    )
+                                }
+                                TextButton(onClick = { showRestrictedGuide = true }) {
+                                    Text(
+                                        text = "FULL GUIDE →",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            TextButton(onClick = { showRestrictedGuide = true }) {
+                Text(
+                    text = "Restricted permission help & example (Android 13–15+)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
 
             Text(
                 text = "${permissionStatus.grantedCount} of ${steps.size} permissions active",
@@ -296,6 +363,92 @@ fun OnboardingScreen(
             }
         }
     }
+
+    if (showRestrictedGuide) {
+        RestrictedSettingsGuideDialog(
+            onOpenAppInfo = onOpenAppInfo,
+            onOpenCurrentPermission = {
+                showRestrictedGuide = false
+                when (currentStep) {
+                    0 -> onRequestUsageAccess()
+                    2 -> onRequestAccessibility()
+                    3 -> onRequestNotificationListener()
+                    else -> onRequestUsageAccess()
+                }
+            },
+            onDismiss = { showRestrictedGuide = false },
+        )
+    }
+}
+
+@Composable
+fun RestrictedSettingsGuideDialog(
+    onOpenAppInfo: () -> Unit,
+    onOpenCurrentPermission: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        title = {
+            Text(
+                text = "Allow Restricted Settings (Android 13+)",
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Because this app is downloaded offline from GitHub (outside Play Store), Android initially locks Usage Access, Precision Mode (Accessibility), and Notification Filter.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "EXAMPLE PATH (ONE-TIME UNLOCK)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = "1. First tap GRANT USAGE ACCESS once so Android registers the request.\n2. Tap OPEN APP INFO below.\n3. Tap the top-right ⋮ (three-dot icon).\n4. Tap \"Allow restricted settings\" & confirm screen PIN/fingerprint.\n5. Return to Usage Access / Accessibility and switch it ON.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                }
+                OutlinedPillButton(
+                    text = "1. OPEN APP INFO (TOP-RIGHT ⋮)",
+                    filled = true,
+                    onClick = onOpenAppInfo,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedPillButton(
+                    text = "2. OPEN PERMISSION SETTINGS",
+                    filled = false,
+                    onClick = onOpenCurrentPermission,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CLOSE", color = MaterialTheme.colorScheme.onBackground)
+            }
+        },
+    )
 }
 
 @Composable

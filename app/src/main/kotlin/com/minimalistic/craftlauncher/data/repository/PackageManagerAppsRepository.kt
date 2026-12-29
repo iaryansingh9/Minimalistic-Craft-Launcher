@@ -2,6 +2,7 @@ package com.minimalistic.craftlauncher.data.repository
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.app.WallpaperManager
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
@@ -27,6 +28,7 @@ import android.graphics.Shader
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
 import android.provider.AlarmClock
@@ -36,6 +38,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
+import com.minimalistic.craftlauncher.R
 import com.minimalistic.craftlauncher.data.model.AppCategory
 import com.minimalistic.craftlauncher.data.model.AppInfo
 import com.minimalistic.craftlauncher.data.model.AppShortcutInfo
@@ -162,22 +165,49 @@ class PackageManagerAppsRepository(
         }
     }
 
-    override fun launchApp(app: AppInfo): Boolean {
+    override fun launchApp(app: AppInfo): Boolean =
+        launchAppWithSlide(app, SwipeLaunchDirection.NONE)
+
+    override fun launchAppWithSlide(
+        app: AppInfo,
+        slideDirection: SwipeLaunchDirection,
+    ): Boolean {
+        val options = buildSlideOptions(slideDirection)
         val explicitIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
             component = ComponentName(app.packageName, app.activityName)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
         }
-        if (startActivitySafely(explicitIntent)) return true
+        if (startActivitySafely(explicitIntent, options)) return true
 
-        return launchPackage(app.packageName)
+        return launchPackageWithSlide(app.packageName, slideDirection)
     }
 
-    override fun launchPackage(packageName: String): Boolean {
+    override fun launchPackage(packageName: String): Boolean =
+        launchPackageWithSlide(packageName, SwipeLaunchDirection.NONE)
+
+    override fun launchPackageWithSlide(
+        packageName: String,
+        slideDirection: SwipeLaunchDirection,
+    ): Boolean {
+        val options = buildSlideOptions(slideDirection)
         val fallbackIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         } ?: return false
-        return startActivitySafely(fallbackIntent)
+        return startActivitySafely(fallbackIntent, options)
+    }
+
+    private fun buildSlideOptions(direction: SwipeLaunchDirection): Bundle? {
+        val enterRes = when (direction) {
+            SwipeLaunchDirection.FROM_LEFT -> R.anim.slide_in_from_left
+            SwipeLaunchDirection.FROM_RIGHT -> R.anim.slide_in_from_right
+            SwipeLaunchDirection.BOTTOM_TO_TOP -> R.anim.slide_in_from_bottom
+            SwipeLaunchDirection.TOP_TO_BOTTOM -> R.anim.slide_in_from_top
+            SwipeLaunchDirection.NONE -> return null
+        }
+        return runCatching {
+            ActivityOptions.makeCustomAnimation(context, enterRes, R.anim.slide_out_stay).toBundle()
+        }.getOrNull()
     }
 
     override fun openAppInfo(packageName: String): Boolean {
@@ -187,6 +217,8 @@ class PackageManagerAppsRepository(
         }
         return startActivitySafely(intent)
     }
+
+    override fun openOwnAppInfo(): Boolean = openAppInfo(context.packageName)
 
     override fun requestUninstall(packageName: String): Boolean {
         val intent = Intent(Intent.ACTION_DELETE).apply {
@@ -744,9 +776,12 @@ class PackageManagerAppsRepository(
         )
     }
 
-    private fun startActivitySafely(intent: Intent): Boolean {
+    private fun startActivitySafely(
+        intent: Intent,
+        options: Bundle? = null,
+    ): Boolean {
         return try {
-            context.startActivity(intent)
+            context.startActivity(intent, options)
             true
         } catch (_: ActivityNotFoundException) {
             false

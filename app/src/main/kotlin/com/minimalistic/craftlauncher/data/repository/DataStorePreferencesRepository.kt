@@ -356,8 +356,8 @@ class DataStorePreferencesRepository(
                 clockWeight = ClockWeightOption.BOLD,
                 clockFontFamily = clockFontFamily,
                 clockHidden = prefs[Keys.CLOCK_HIDDEN] ?: false,
-                clockOffsetXFraction = 0f,
-                clockOffsetYFraction = 0f,
+                clockOffsetXFraction = (prefs[Keys.CLOCK_OFFSET_X] ?: 0f).coerceIn(-0.22f, 0.22f),
+                clockOffsetYFraction = (prefs[Keys.CLOCK_OFFSET_Y] ?: 0.08f).coerceIn(0f, 0.38f),
                 homeRingMode = homeRingMode,
                 showBatteryRing = showBatteryRing,
                 showDayRemainingRing = showDayRing,
@@ -733,8 +733,8 @@ class DataStorePreferencesRepository(
 
     override suspend fun setClockPosition(offsetXFraction: Float, offsetYFraction: Float) {
         context.launcherDataStore.edit {
-            it[Keys.CLOCK_OFFSET_X] = offsetXFraction.coerceIn(-0.25f, 0.25f)
-            it[Keys.CLOCK_OFFSET_Y] = offsetYFraction.coerceIn(-0.18f, 0.42f)
+            it[Keys.CLOCK_OFFSET_X] = offsetXFraction.coerceIn(-0.22f, 0.22f)
+            it[Keys.CLOCK_OFFSET_Y] = offsetYFraction.coerceIn(0f, 0.38f)
         }
     }
 

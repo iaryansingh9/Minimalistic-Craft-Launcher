@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -341,23 +342,28 @@ fun HomeScreen(
                 )
             }
             .statusBarsPadding()
+            .displayCutoutPadding()
             .navigationBarsPadding(),
     ) {
         val parentWidthPx = with(density) { maxWidth.toPx() }
         val parentHeightPx = with(density) { maxHeight.toPx() }
+        val clockTopSpacerDp = with(density) {
+            (preferences.clockOffsetYFraction.coerceIn(0f, 0.38f) * parentHeightPx).toDp()
+        }
+        val clockXOffsetPx = (preferences.clockOffsetXFraction.coerceIn(-0.22f, 0.22f) * parentWidthPx).roundToInt()
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
                     start = 24.dp,
-                    top = 8.dp,
+                    top = 28.dp,
                     end = 24.dp,
                     bottom = 18.dp,
                 ),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Central Flow (Balanced Full-Top Clock + Universal Charging, Search, Favorites, Widgets)
+            // Central Flow (Balanced Top Clock + Universal Charging, Search, Favorites, Widgets)
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -365,6 +371,9 @@ fun HomeScreen(
                     .verticalScroll(homeScrollState, enabled = homeScrollState.maxValue > 0),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (!preferences.clockHidden && clockTopSpacerDp > 0.dp) {
+                    Spacer(modifier = Modifier.height(clockTopSpacerDp))
+                }
                 HomeClockAndChargingSection(
                     preferences = preferences,
                     clock = formattedClock,
@@ -374,6 +383,7 @@ fun HomeScreen(
                     onClockClick = onClockClick,
                     onDateClick = onDateClick,
                     onToggleHabit = onTogglePrimaryHabitToday,
+                    modifier = Modifier.offset { IntOffset(clockXOffsetPx, 0) },
                 )
 
                 // Home Search Bar BELOW CLOCK (No Settings gear icon on Home)
@@ -669,13 +679,17 @@ private fun RingClockVisual(
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.outlineVariant
-    val isCapsule = ringShape == ClockRingShape.HORIZONTAL_CAPSULE || ringShape == ClockRingShape.WIDE_STADIUM
-    val boxW = if (isCapsule) 320.dp else 276.dp
+    val boxW = when (ringShape) {
+        ClockRingShape.HORIZONTAL_CAPSULE -> 252.dp
+        ClockRingShape.WIDE_STADIUM -> 264.dp
+        ClockRingShape.SMOOTH_OVAL -> 214.dp
+        ClockRingShape.CIRCLE -> 196.dp
+    }
     val boxH = when (ringShape) {
-        ClockRingShape.HORIZONTAL_CAPSULE -> 164.dp
-        ClockRingShape.WIDE_STADIUM -> 182.dp
-        ClockRingShape.SMOOTH_OVAL -> 236.dp
-        ClockRingShape.CIRCLE -> 276.dp
+        ClockRingShape.HORIZONTAL_CAPSULE -> 132.dp
+        ClockRingShape.WIDE_STADIUM -> 146.dp
+        ClockRingShape.SMOOTH_OVAL -> 172.dp
+        ClockRingShape.CIRCLE -> 196.dp
     }
 
     Box(
@@ -684,7 +698,7 @@ private fun RingClockVisual(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val pad = 10.dp.toPx()
-            val strokePx = 2.6.dp.toPx()
+            val strokePx = 2.4.dp.toPx()
             val path = buildClosedClockTrackPath(
                 width = size.width,
                 height = size.height,
@@ -787,34 +801,34 @@ private fun RingClockVisual(
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier.padding(horizontal = 18.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.Bottom,
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(onClick = onClockClick)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
                 Text(
                     text = clock.timeText,
                     style = MaterialTheme.typography.displayLarge.copy(
                         fontFamily = clockFamily,
                         fontWeight = clockWeight,
-                        fontSize = (48f * scale).sp,
+                        fontSize = (38f * scale).sp,
                     ),
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 if (clock.periodText != null) {
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = clock.periodText,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontFamily = clockFamily,
-                            fontSize = (14f * scale).sp,
+                            fontSize = (12f * scale).sp,
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        modifier = Modifier.padding(bottom = 5.dp),
                     )
                 }
             }
@@ -823,7 +837,7 @@ private fun RingClockVisual(
                     text = clock.dateText,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontFamily = clockFamily,
-                        fontSize = (14f * scale).sp,
+                        fontSize = (12.5f * scale).sp,
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -891,7 +905,7 @@ private fun NonRingClockVisual(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
                         .clickable(onClick = onClockClick)
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -929,7 +943,7 @@ private fun NonRingClockVisual(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .clickable(onClick = onClockClick)
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Text(
                         text = clock.hoursText,

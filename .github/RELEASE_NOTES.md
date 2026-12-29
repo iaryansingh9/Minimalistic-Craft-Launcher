@@ -1,21 +1,22 @@
-**Minimalistic Craft Launcher v2.5.0** refines the offline **Minimalist Android Launcher** into its cleanest distraction-free release yet—completely removing punch-hole rings, clock clutter, folders, and extra Home chrome while enlarging the top balanced Clock, tightening the App Drawer, preserving **Unified Local + Web Search**, **Force Outline Icons**, **Mindful Launch Delay (`7s -> 0s`)**, **Shorts Blocker**, and adding full **Developer Attribution & Website links** in **About**.
+**Minimalistic Craft Launcher v2.6.0** refines real-device usability with safe cutout-aware **Medium Circle** clock sizing (`196dp`), adjustable **Clock vertical position** (zero top frame clipping!), crystal-clear **Left/Right directional slide transitions** for both launcher drawers and launched apps, and an in-app **Android 13+ Restricted Settings walkthrough guide**.
 
-### What's New & Cleaned in v2.5.0
-- **Full-Balance Enlarged Top Clock & Ultra-Clean Home Screen**:
-  - Removed the entire Punch-Hole cutout ring & hub concept, smoothly reclaiming top space with a larger, crisp Home clock ring and display typography (`Minimal Sans` default font).
-  - Removed the Settings gear icon (`⚙️`) from Home Search Bar (`Below Clock` and `Bottom Replace Apps`) as well as Home strips/banners/edge alphabet rail—keep Home pure, focused, and open via long-press or the App Drawer settings icon.
-  - Upgraded Home Screen gesture capture (`PointerEventPass.Initial`) so Up, Down, **from Left (`Left → Right`)**, and **from Right (`Right → Left`)** swipes trigger reliably from anywhere — including dead center — and strictly animate from their physical swipe edge with matching back-swipe closing.
-- **Streamlined App Drawer & Settings**:
-  - Removed top-right `WIDGETS` and `HOME` buttons inside the App Drawer for a clean top bar, and kept both **Classic Text/Grid Drawer** and **Open A–Z Directory Drawer** with vertical right-edge A–Z fast-scroll rail.
-  - Cleaned Settings by removing the top Live Preview card, Punch-Hole sliders, Clock X/Y/weight clutter, App Folders, Home calendar/media/banner strips, Home alphabet bar sliders, Nothing Dot font, and Refresh app list.
-- **Developer Attribution in App ("About"), Website & GitHub**:
-  - Upgraded the in-app **Settings → About Minimalistic Craft** dialog with clear developer credits (**Aryan Singh / `@iaryansingh9`**) and direct one-tap links to the **Official Website** and **GitHub Repository**.
-- **Core Wellbeing Features Preserved 100% Offline**:
-  - Unified Search (Apps, Shortcuts, Contacts, Local Files, Voice & DuckDuckGo/Google/Startpage/Brave/Kagi + Ask Gemini), **Force Outline** monochrome icons, **PIN / Biometric App Lock**, **7s → 0s Mindful Launch Delay** with anti-cheat persistent session bars, **1h–30d Block Now**, **Blocking Schedules**, **YouTube Shorts / Instagram Reels Blocker**, and **Swipe-Up Widgets Drawer**.
+> [!IMPORTANT]
+> **Google Play Protect & Restricted Settings (Read Before Installing):**
+> - **Google Play Protect**: Because this open-source APK is hosted on GitHub (not Play Store) and requests local **Usage Access / Accessibility ("Precision Mode")** with **zero `INTERNET` permissions**, Play Protect may show *"Unsafe app blocked"*. Tap **More details → Install anyway**, or temporarily turn **OFF** *"Scan apps with Play Protect"* in **Play Store → Profile → Play Protect → Settings ⚙️** during install.
+> - **Android 13–15+ Restricted Settings**: If **Usage Access** or **Precision Mode** toggles appear greyed out, tap **Open App Info** inside our Setup / Settings guide → tap top-right **`⋮`** → **Allow restricted settings** → unlock with PIN/Fingerprint, then switch them ON.
+
+### What's New in v2.6.0
+- **Zero Top Clipping + Medium Clock Circle + Clock Vertical Position**:
+  - Added `.displayCutoutPadding()`, generous safe top padding even when the status bar is hidden on Home, stroke padding on `Outline Bold`, and a **Clock vertical position (`0%–38%`)** slider in **Settings → Appearance** (default `8%`) so the clock stays comfortably inside the phone frame.
+  - Resized `RingClockVisual` from oversized `276dp` down to a crisp **Medium Circle (`196dp`)** (`Medium Circle`, `Smooth Oval Halo`, `Slim Horizontal Capsule`, and `Wide Stadium`).
+- **Clear Directional Swipe Animations (`←`, `→`, `↑`, `↓`)**:
+  - Replaced confusing double arrows with crisp **`Swipe from Right (←)`**, **`Swipe from Left (→)`**, **`Swipe Up (↑)`**, and **`Swipe Down (↓)`** labels, boosted edge slide visibility (`initialAlpha = 0.88f`), and added matching Android `ActivityOptions` slide transitions (`slide_in_from_left` / `slide_in_from_right`) when launching external apps via gestures.
+- **Built-in Android 13+ Restricted Settings Guide**:
+  - Added inline help + interactive step-by-step **Allow Restricted Settings** walkthrough dialog with 1-tap **Open App Info (`⋮`)** right inside **Onboarding** and **Settings**.
 
 ### Install on Android (API 26+)
-1. Download **`Minimalistic-Craft-Launcher-v2.5.0-debug.apk`** below.
-2. Enable **Allow from this source** if prompted for APK installation.
-3. Open **Minimalistic Craft Launcher**, set as default **Home app**, and verify zero network permissions anytime via `aapt2 dump permissions`.
+1. Download **`Minimalistic-Craft-Launcher-v2.6.0-debug.apk`** below.
+2. Enable **Allow from this source** and allow via **Play Protect (More details → Install anyway)** or pause Play Protect scanning temporarily during installation.
+3. Open **Minimalistic Craft Launcher**, unlock **Restricted settings** via **App Info → ⋮ → Allow restricted settings** if prompted, and set as default **Home app**. Verify zero `INTERNET` permissions anytime via `aapt2 dump permissions`.
 
-**Developed by Aryan Singh ([@iaryansingh9](https://github.com/iaryansingh9))** · [Official Website](https://iaryansingh9.github.io/Minimalistic-Craft-Launcher/) · Free & Open Source (MIT License)
+**Developed by AryanCraft ([@iaryansingh9](https://github.com/iaryansingh9))** · [Official Website](https://iaryansingh9.github.io/Minimalistic-Craft-Launcher/) · Free & Open Source (MIT License)

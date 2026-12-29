@@ -287,6 +287,17 @@ class LauncherUtilsTest {
         )
     }
 
+    @Test
+    fun clockSizing_andMediumRingLabel_meetDefaults() {
+        val defaultPrefs = LauncherPreferences()
+        assertEquals(0.08f, defaultPrefs.clockOffsetYFraction, 0.001f)
+        assertEquals("Medium Circle", com.minimalistic.craftlauncher.data.model.ClockRingShape.CIRCLE.label)
+        assertEquals(
+            com.minimalistic.craftlauncher.data.repository.SwipeLaunchDirection.FROM_RIGHT,
+            com.minimalistic.craftlauncher.data.repository.SwipeLaunchDirection.valueOf("FROM_RIGHT"),
+        )
+    }
+
     private fun app(
         label: String,
         packageName: String,
