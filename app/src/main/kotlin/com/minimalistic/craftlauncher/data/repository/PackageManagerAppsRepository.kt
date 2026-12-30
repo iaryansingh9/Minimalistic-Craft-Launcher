@@ -29,15 +29,18 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Process
 import android.os.SystemClock
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.ContactsContract
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.minimalistic.craftlauncher.R
 import com.minimalistic.craftlauncher.data.model.AppCategory
 import com.minimalistic.craftlauncher.data.model.AppInfo
@@ -48,17 +51,28 @@ import com.minimalistic.craftlauncher.data.model.LauncherPreferences
 import com.minimalistic.craftlauncher.data.model.SearchEngine
 import com.minimalistic.craftlauncher.data.model.ThemeMode
 import com.minimalistic.craftlauncher.data.model.WallpaperPreset
+import com.minimalistic.craftlauncher.util.IndexedFileEntry
+import com.minimalistic.craftlauncher.util.LocalFileSearchEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
 
 class PackageManagerAppsRepository(
     private val context: Context,
 ) : AppsRepository {
 
     private val packageManager: PackageManager = context.packageManager
+    private val fileIndexLock = Any()
+
+    @Volatile
+    private var cachedFileIndex: List<IndexedFileEntry> = emptyList()
+
+    @Volatile
+    private var cachedFileIndexAtMs: Long = 0L
 
     override suspend fun getInstalledApps(): List<AppInfo> = withContext(Dispatchers.IO) {
         val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
@@ -474,13 +488,50 @@ class PackageManagerAppsRepository(
             Manifest.permission.READ_CONTACTS,
         ) == PackageManager.PERMISSION_GRANTED
 
+    override fun hasAllFilesAccess(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
     override fun hasFilesPermission(): Boolean {
+        if (hasAllFilesAccess()) return true
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+            val visualSelected = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+                ) == PackageManager.PERMISSION_GRANTED
+            visualSelected ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
         } else {
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    override fun openAllFilesAccessSettings(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val pkgIntent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (startActivitySafely(pkgIntent)) return true
+            val allFilesIntent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (startActivitySafely(allFilesIntent)) return true
+        }
+        return openOwnAppInfo()
+    }
+
+    override fun invalidateFileSearchCache() {
+        synchronized(fileIndexLock) {
+            cachedFileIndex = emptyList()
+            cachedFileIndexAtMs = 0L
         }
     }
 
@@ -540,58 +591,281 @@ class PackageManagerAppsRepository(
             results
         }
 
+    private fun resolveStorageRoots(): List<File> {
+        val roots = LinkedHashMap<String, File>()
+        runCatching {
+            val primary = Environment.getExternalStorageDirectory()
+            val canonical = runCatching { primary.canonicalPath }.getOrDefault(primary.absolutePath)
+            if (primary.exists() && primary.canRead()) {
+                roots[canonical] = primary
+            }
+        }
+        runCatching {
+            context.getExternalFilesDirs(null).orEmpty().forEach { appDir ->
+                val abs = appDir?.absolutePath ?: return@forEach
+                val markerIdx = abs.indexOf("/Android/data/")
+                if (markerIdx > 0) {
+                    val volumeRoot = File(abs.substring(0, markerIdx))
+                    val canonical = runCatching { volumeRoot.canonicalPath }.getOrDefault(volumeRoot.absolutePath)
+                    if (volumeRoot.exists() && volumeRoot.canRead()) {
+                        roots.putIfAbsent(canonical, volumeRoot)
+                    }
+                }
+            }
+        }
+        return roots.values.toList()
+    }
+
+    private fun getOrBuildFileIndex(): List<IndexedFileEntry> {
+        val now = SystemClock.elapsedRealtime()
+        val existing = cachedFileIndex
+        if (existing.isNotEmpty() && now - cachedFileIndexAtMs < 30_000L) {
+            return existing
+        }
+        synchronized(fileIndexLock) {
+            val lockedNow = SystemClock.elapsedRealtime()
+            if (cachedFileIndex.isNotEmpty() && lockedNow - cachedFileIndexAtMs < 30_000L) {
+                return cachedFileIndex
+            }
+            val built = LocalFileSearchEngine.scanStorageRoots(resolveStorageRoots())
+            cachedFileIndex = built
+            cachedFileIndexAtMs = SystemClock.elapsedRealtime()
+            return built
+        }
+    }
+
     override suspend fun searchLocalFiles(query: String, limit: Int): List<DeviceFileMatch> =
         withContext(Dispatchers.IO) {
             val q = query.trim()
             if (q.length < 2 || !hasFilesPermission()) return@withContext emptyList()
-            val results = ArrayList<DeviceFileMatch>(limit)
+
+            val diskMatches = if (hasAllFilesAccess()) {
+                runCatching {
+                    val index = getOrBuildFileIndex()
+                    LocalFileSearchEngine.queryEntries(index, q, limit = limit * 2)
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+
+            val mediaMatches = queryMediaStoreCollections(q, perCollectionLimit = 35)
+            LocalFileSearchEngine.mergeFileMatches(
+                diskMatches = diskMatches,
+                mediaStoreMatches = mediaMatches,
+                rawQuery = q,
+                limit = limit,
+            )
+        }
+
+    private fun queryMediaStoreCollections(
+        rawQuery: String,
+        perCollectionLimit: Int,
+    ): List<DeviceFileMatch> {
+        val tokens = LocalFileSearchEngine.normalizeSearchText(rawQuery)
+            .split(' ')
+            .filter { it.isNotBlank() }
+        val anchorToken = tokens.maxByOrNull { it.length } ?: rawQuery.trim()
+        if (anchorToken.isBlank()) return emptyList()
+
+        val collections = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Downloads.EXTERNAL_CONTENT_URI)
+            }
+            add(MediaStore.Files.getContentUri("external"))
+            add(MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+            add(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            add(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+        }
+
+        val hasRelCol = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        @Suppress("DEPRECATION")
+        val dataCol = MediaStore.MediaColumns.DATA
+        val relPathCol = if (hasRelCol) MediaStore.MediaColumns.RELATIVE_PATH else dataCol
+        val projection = buildList {
+            add(MediaStore.MediaColumns._ID)
+            add(MediaStore.MediaColumns.DISPLAY_NAME)
+            add(MediaStore.MediaColumns.MIME_TYPE)
+            add(MediaStore.MediaColumns.DATE_MODIFIED)
+            add(MediaStore.MediaColumns.SIZE)
+            add(dataCol)
+            if (hasRelCol) add(relPathCol)
+        }.toTypedArray()
+
+        val likeArg = "%$anchorToken%"
+        val selection = if (hasRelCol) {
+            "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? OR $relPathCol LIKE ? OR $dataCol LIKE ?"
+        } else {
+            "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? OR $dataCol LIKE ?"
+        }
+        val selectionArgs = if (hasRelCol) {
+            arrayOf(likeArg, likeArg, likeArg)
+        } else {
+            arrayOf(likeArg, likeArg)
+        }
+
+        val matches = ArrayList<DeviceFileMatch>(64)
+        val seenFolderPaths = HashSet<String>()
+        val primaryRootAbs = runCatching { Environment.getExternalStorageDirectory().absolutePath.trimEnd('/') }
+            .getOrDefault("/storage/emulated/0")
+
+        for (collection in collections) {
             runCatching {
-                val collection = MediaStore.Files.getContentUri("external")
-                val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    MediaStore.MediaColumns.RELATIVE_PATH
-                } else {
-                    @Suppress("DEPRECATION")
-                    MediaStore.MediaColumns.DATA
-                }
-                val projection = arrayOf(
-                    MediaStore.MediaColumns._ID,
-                    MediaStore.MediaColumns.DISPLAY_NAME,
-                    MediaStore.MediaColumns.MIME_TYPE,
-                    relPathCol,
-                )
-                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?"
-                val args = arrayOf("%$q%")
                 context.contentResolver.query(
                     collection,
                     projection,
                     selection,
-                    args,
+                    selectionArgs,
                     "${MediaStore.MediaColumns.DATE_MODIFIED} DESC",
                 )?.use { cursor ->
                     val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
                     val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
                     val mimeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
-                    val pathIdx = cursor.getColumnIndex(relPathCol)
-                    while (cursor.moveToNext() && results.size < limit) {
+                    val dateIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+                    val sizeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                    val dataIdx = cursor.getColumnIndex(dataCol)
+                    val relIdx = if (hasRelCol) cursor.getColumnIndex(relPathCol) else -1
+                    var count = 0
+
+                    while (cursor.moveToNext() && count < perCollectionLimit) {
                         val id = if (idIdx >= 0) cursor.getLong(idIdx) else continue
-                        val name = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim().orEmpty() else ""
+                        val absPath = if (dataIdx >= 0) cursor.getString(dataIdx)?.trim() else null
+                        var name = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim().orEmpty() else ""
+                        if (name.isBlank() && !absPath.isNullOrBlank()) {
+                            name = absPath.substringAfterLast('/', "")
+                        }
                         if (name.isBlank()) continue
-                        val mime = (if (mimeIdx >= 0) cursor.getString(mimeIdx) else null) ?: "*/*"
-                        val rel = (if (pathIdx >= 0) cursor.getString(pathIdx) else null) ?: ""
+
+                        val relRaw = if (relIdx >= 0) cursor.getString(relIdx)?.trim().orEmpty() else ""
+                        val relPath = when {
+                            relRaw.isNotBlank() -> relRaw.trimEnd('/')
+                            !absPath.isNullOrBlank() && absPath.startsWith(primaryRootAbs) ->
+                                absPath.removePrefix(primaryRootAbs).trimStart('/').substringBeforeLast('/', "")
+                            else -> ""
+                        }
+
+                        val rawMime = if (mimeIdx >= 0) cursor.getString(mimeIdx)?.trim().orEmpty() else ""
+                        val mime = if (rawMime.isBlank() || rawMime == "application/octet-stream") {
+                            LocalFileSearchEngine.inferMimeTypeFromFileName(name, isDirectory = false)
+                        } else {
+                            rawMime
+                        }
+                        val modifiedSec = if (dateIdx >= 0) cursor.getLong(dateIdx) else 0L
+                        val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx) else 0L
                         val itemUri = ContentUris.withAppendedId(collection, id).toString()
-                        results.add(
+
+                        matches.add(
                             DeviceFileMatch(
-                                id = id.toString(),
+                                id = "ms:$id:$collection",
                                 displayName = name,
-                                relativePath = rel,
+                                relativePath = relPath,
                                 contentUri = itemUri,
                                 mimeType = mime,
+                                isDirectory = false,
+                                filePath = absPath,
+                                lastModifiedMs = modifiedSec * 1000L,
+                                sizeBytes = size,
                             ),
                         )
+                        count += 1
+
+                        // Also synthesize matching parent folder cleanly even if MediaStore hides directory entries
+                        val cleanFolderRel = relPath.trim().trim('/')
+                        val folderName = cleanFolderRel.substringAfterLast('/', cleanFolderRel)
+                        if (folderName.isNotBlank() &&
+                            LocalFileSearchEngine.normalizeSearchText(folderName).contains(anchorToken.lowercase(Locale.ROOT)) &&
+                            seenFolderPaths.add(cleanFolderRel.lowercase(Locale.ROOT))
+                        ) {
+                            val folderAbs = "$primaryRootAbs/$cleanFolderRel"
+                            matches.add(
+                                DeviceFileMatch(
+                                    id = "msfolder:$cleanFolderRel",
+                                    displayName = folderName,
+                                    relativePath = cleanFolderRel,
+                                    contentUri = "file://$folderAbs",
+                                    mimeType = LocalFileSearchEngine.DIRECTORY_MIME,
+                                    isDirectory = true,
+                                    filePath = folderAbs,
+                                    lastModifiedMs = modifiedSec * 1000L,
+                                    sizeBytes = 0L,
+                                ),
+                            )
+                        }
                     }
                 }
             }
-            results
+        }
+        return matches
+    }
+
+    override suspend fun listLocalFolderChildren(folder: DeviceFileMatch): List<DeviceFileMatch> =
+        withContext(Dispatchers.IO) {
+            val primaryRoot = runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
+            val dirFile = folder.filePath?.takeIf { it.isNotBlank() }?.let(::File)
+                ?: primaryRoot?.let { root ->
+                    if (folder.relativePath.isNotBlank()) File(root, folder.relativePath.trim('/')) else root
+                }
+            if (dirFile != null && dirFile.exists() && dirFile.isDirectory && dirFile.canRead()) {
+                val listed = LocalFileSearchEngine.listFolderChildren(dirFile, primaryRoot)
+                if (listed.isNotEmpty()) return@withContext listed
+            }
+
+            // Fallback via MediaStore for scoped media folders when All Files Access isn't enabled yet
+            if (!hasFilesPermission() || folder.relativePath.isBlank()) return@withContext emptyList()
+            val prefix = folder.relativePath.trim().trim('/') + "/"
+            val fallback = ArrayList<DeviceFileMatch>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runCatching {
+                    val collection = MediaStore.Files.getContentUri("external")
+                    val projection = arrayOf(
+                        MediaStore.MediaColumns._ID,
+                        MediaStore.MediaColumns.DISPLAY_NAME,
+                        MediaStore.MediaColumns.MIME_TYPE,
+                        MediaStore.MediaColumns.DATE_MODIFIED,
+                        MediaStore.MediaColumns.SIZE,
+                        MediaStore.MediaColumns.RELATIVE_PATH,
+                    )
+                    context.contentResolver.query(
+                        collection,
+                        projection,
+                        "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+                        arrayOf("$prefix%"),
+                        "${MediaStore.MediaColumns.DATE_MODIFIED} DESC",
+                    )?.use { cursor ->
+                        val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+                        val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                        val mimeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
+                        val dateIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+                        val sizeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                        val relIdx = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                        while (cursor.moveToNext() && fallback.size < 60) {
+                            val id = if (idIdx >= 0) cursor.getLong(idIdx) else continue
+                            val name = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim().orEmpty() else ""
+                            if (name.isBlank()) continue
+                            val rel = if (relIdx >= 0) cursor.getString(relIdx)?.trim().orEmpty().trimEnd('/') else ""
+                            val rawMime = if (mimeIdx >= 0) cursor.getString(mimeIdx)?.trim().orEmpty() else ""
+                            val mime = if (rawMime.isBlank() || rawMime == "application/octet-stream") {
+                                LocalFileSearchEngine.inferMimeTypeFromFileName(name, false)
+                            } else {
+                                rawMime
+                            }
+                            fallback.add(
+                                DeviceFileMatch(
+                                    id = "mschild:$id",
+                                    displayName = name,
+                                    relativePath = rel,
+                                    contentUri = ContentUris.withAppendedId(collection, id).toString(),
+                                    mimeType = mime,
+                                    isDirectory = false,
+                                    filePath = null,
+                                    lastModifiedMs = if (dateIdx >= 0) cursor.getLong(dateIdx) * 1000L else 0L,
+                                    sizeBytes = if (sizeIdx >= 0) cursor.getLong(sizeIdx) else 0L,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+            fallback
         }
 
     override suspend fun searchAppShortcuts(
@@ -705,12 +979,87 @@ class PackageManagerAppsRepository(
     }
 
     override fun openLocalFile(contentUri: String, mimeType: String): Boolean {
-        val uri = Uri.parse(contentUri)
+        val parsed = Uri.parse(contentUri)
+        val resolvedUri = if (parsed.scheme == "file" && !parsed.path.isNullOrBlank()) {
+            val fileObj = File(parsed.path!!)
+            runCatching {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", fileObj)
+            }.getOrDefault(parsed)
+        } else {
+            parsed
+        }
+        val cleanMime = mimeType.ifBlank {
+            LocalFileSearchEngine.inferMimeTypeFromFileName(parsed.lastPathSegment.orEmpty(), isDirectory = false)
+        }
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mimeType.ifBlank { "*/*" })
+            setDataAndType(resolvedUri, cleanMime)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return startActivitySafely(intent)
+        if (startActivitySafely(intent)) return true
+        val chooser = Intent.createChooser(intent, "Open file").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startActivitySafely(chooser)
+    }
+
+    override fun openLocalFile(file: DeviceFileMatch): Boolean {
+        if (file.isDirectory) return openFolderInSystemFiles(file)
+
+        val candidates = ArrayList<Uri>(2)
+        val path = file.filePath?.takeIf { it.isNotBlank() }
+        if (path != null) {
+            val ioFile = File(path)
+            if (ioFile.exists()) {
+                runCatching {
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", ioFile)
+                }.getOrNull()?.let { candidates.add(it) }
+            }
+        }
+        if (file.contentUri.isNotBlank() && !file.contentUri.startsWith("file://")) {
+            candidates.add(Uri.parse(file.contentUri))
+        }
+        if (candidates.isEmpty() && file.contentUri.isNotBlank()) {
+            candidates.add(Uri.parse(file.contentUri))
+        }
+
+        val mime = file.mimeType.takeIf { it.isNotBlank() && it != "*/*" }
+            ?: LocalFileSearchEngine.inferMimeTypeFromFileName(file.displayName, isDirectory = false)
+
+        for (uri in candidates) {
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            if (startActivitySafely(viewIntent)) return true
+        }
+        val primary = candidates.firstOrNull() ?: return false
+        val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(primary, "*/*")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return startActivitySafely(Intent.createChooser(fallbackIntent, "Open ${file.displayName}").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
+    }
+
+    override fun openFolderInSystemFiles(folder: DeviceFileMatch): Boolean {
+        val cleanRel = folder.relativePath.trim().trim('/')
+        val docId = if (cleanRel.isBlank()) "primary:" else "primary:$cleanRel"
+        val docUri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", docId)
+        val intents = listOf(
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            },
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(docUri, "resource/folder")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            },
+        )
+        for (intent in intents) {
+            if (startActivitySafely(intent)) return true
+        }
+        return launchPackage("com.google.android.documentsui") || launchPackage("com.android.documentsui")
     }
 
     override fun dispatchMediaKey(keyCode: Int): Boolean {

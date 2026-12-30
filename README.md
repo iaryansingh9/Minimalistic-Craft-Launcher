@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases/latest">
-    <img alt="Latest Release v2.6.0" src="https://img.shields.io/badge/Release-v2.6.0-000000?style=flat-square&logo=github" />
+    <img alt="Latest Release v2.6.1" src="https://img.shields.io/badge/Release-v2.6.1-000000?style=flat-square&logo=github" />
   </a>
   <a href="https://iaryansingh9.github.io/Minimalistic-Craft-Launcher/">
     <img alt="Official Website" src="https://img.shields.io/badge/Website-iaryansingh9.github.io-059669?style=flat-square&logo=googlechrome" />
@@ -37,7 +37,7 @@
 
 Looking for a lightweight, **free Android launcher**, **minimalist phone launcher**, or **distraction-free home screen** without subscriptions, accounts, telemetry, or battery drain?
 
-**Minimalistic Craft Launcher** combines the calm minimalism of a **Minimalist Phone launcher** with balanced **Medium Circle** & outline clocks (`Minimal Sans` typography), safe cutout-aware clock spacing with a **Clock vertical position** slider, an **Open A–Z Directory Drawer**, **Force Outline monochrome icons**, **Clean Empty Home Canvas** mode, **Mindful Launch Delay (`7s -> 0s`)**, and **YouTube Shorts / Instagram Reels blocking** — all strictly on your device with **zero `INTERNET` permissions**.
+**Minimalistic Craft Launcher** combines the calm minimalism of a **Minimalist Phone launcher** with balanced **Medium Circle** & outline clocks (`Minimal Sans` typography), safe cutout-aware clock spacing with a **Clock vertical position** slider, an **Open A–Z Directory Drawer**, **Force Outline monochrome icons**, **Full File, Folder, PDF, Photo & Video Search**, **Mindful Launch Delay (`7s -> 0s`)**, and **YouTube Shorts / Instagram Reels blocking** — all strictly on your device with **zero `INTERNET` permissions**.
 
 ### Who Is It For?
 - **Minimalists & Focus Seekers**: Ultra-clean Home screen with safe notch/status-bar clearance, medium-proportioned clock rings, customizable clock vertical positioning, text-first or Forced Outline icons, invisible circular corner triggers, and a Swipe-Up Widgets Drawer.
@@ -46,37 +46,41 @@ Looking for a lightweight, **free Android launcher**, **minimalist phone launche
 
 ---
 
-## What's New & Key Features (`v2.6.0`)
+## What's New & Key Features (`v2.6.1`)
 
-### 1. Balanced Medium Clock, Safe Top Spacing & Distraction-Free Home
+### 1. Instant Local File, Folder, PDF, Document, Photo & Video Search (`v2.6.1` Fix)
+- **Complete File Manager Indexing**: Fixed Scoped Storage gaps where PDFs, documents, and File Manager folders did not appear on Android 11–16 — added **All Files Access (`MANAGE_EXTERNAL_STORAGE`)**, multi-collection `MediaStore` (`Files`, `Downloads`, `Images`, `Video`, `Audio`), and direct storage traversal (`Download`, `Documents`, `Pictures`, `DCIM`, `Movies`, `WhatsApp Documents/Media`).
+- **Smart Fuzzy Ranking & Instant Open**: Handles multi-word queries (`"tax 2026"` matching `Tax_Return_2026.pdf`), ranks exact filenames and folders at the top, opens files via `FileProvider` `content://` URIs without crashes, and lets you tap any matched **Folder** to browse nested subfolders/PDFs in an in-app **Folder Explorer** (or open directly in your system **Files** app).
+
+### 2. Balanced Medium Clock, Safe Top Spacing & Distraction-Free Home
 - **No Top Frame Clipping + Clock Vertical Position**: Added `displayCutoutPadding()`, safe top clearance even when the status bar is hidden on Home, stroke padding on `Outline Bold`, and a **Clock vertical position** slider in **Settings → Appearance** so the clock never touches or clips past the top bezel.
-- **Refined Medium Ring Radius**: Updated the default circle clock container from oversized `276dp` to a balanced **Medium Circle (`196dp`)** (`Smooth Oval`, `Slim Horizontal Capsule`, and `Wide Stadium` proportionally tightened too) with cleanly scaled inner typography.
-- **Full-Screen Directional Gestures (`←`, `→`, `↑`, `↓`)**: Swipe anywhere across Home — including dead center over Clock, Favorites, or Widgets — with matching edge-matched slide transitions for both in-launcher drawers AND launched external apps (e.g., Phone, Voice search), plus opposite-direction back-swipe closing and clearer **`Swipe from Right (←)`** / **`Swipe from Left (→)`** settings labels.
+- **Refined Medium Ring Radius**: Balanced **Medium Circle (`196dp`)** (`Smooth Oval`, `Slim Horizontal Capsule`, and `Wide Stadium`) with cleanly scaled inner typography.
+- **Full-Screen Directional Gestures (`←`, `→`, `↑`, `↓`)**: Swipe anywhere across Home — including dead center over Clock, Favorites, or Widgets — with matching edge-matched slide transitions for both in-launcher drawers AND launched external apps, plus opposite-direction back-swipe closing and crisp **`Swipe from Right (←)`** / **`Swipe from Left (→)`** labels.
 - **Invisible Circular Corner Triggers**: Swipe past the invisible circular trigger radius around bottom-left **Phone** and bottom-right **Camera** icons in any direction for deliberate zero-accidental launches.
 - **Universal Charging Indicators**: Works seamlessly on every clock style — ring styles animate on the perimeter (**Breathing Glow**, **Clean Orbit**, **Aurora Wave**, **Kinetic Ribbon**, **Static**), while non-ring clocks show an integrated minimal charging line underneath.
 
-### 2. In-App Restricted Settings Guide & Guided Setup
+### 3. In-App Restricted Settings Guide & Guided Setup
 - **Onboarding & Settings Helper**: Built-in **Restricted Settings Guide (Android 13–15+)** inside **Onboarding** (Usage Access, Precision Mode Accessibility, Notification Filter) AND right inside **Settings** with a step-by-step example and one-tap **Open App Info (`⋮`)** launcher.
 
-### 3. Unified Local Search Bar, Voice Search & Ask Gemini
-- **All-in-One Search Bar**: Search **installed apps**, **app shortcuts**, **device contacts**, **local device files**, and **web engines** (**DuckDuckGo**, **Google**, **Startpage**, **Brave Search**, **Kagi**) from one bar — plus **`RECORD_AUDIO` Voice Search** mic button.
+### 4. Unified Local Search Bar, Voice Search & Ask Gemini
+- **All-in-One Search Bar**: Search **installed apps**, **app shortcuts**, **device contacts**, **files, PDFs, folders, photos, videos & audio**, and **web engines** (**DuckDuckGo**, **Google**, **Startpage**, **Brave Search**, **Kagi**) from one bar — plus **`RECORD_AUDIO` Voice Search** mic button.
 - **Search Modes & Flexible Placement**: Choose **Off**, **Unified Search**, or **Ask Gemini**; place the bar **Below Clock** or at **Home Bottom** (and **Top** or **Bottom** in the App Drawer, where the Settings button sits cleanly beside Search).
 
-### 4. Built-in Outline Icon Pack (`Force Outline`) & App Options Menu
+### 5. Built-in Outline Icon Pack (`Force Outline`) & App Options Menu
 - **Force Outline Icon Processor**: Included white monochrome **Outline Icon Pack** plus an algorithmic **Force Outline** mode that automatically converts 1st-party and 3rd-party icons into matching white line-art icons.
 - **Long-Press / Context Bottom Sheet & App Lock**: Pin/Unpin favorites, launch **App Shortcuts**, **Rename** apps locally, pick per-app **Icon Overrides**, **Hide from Drawer**, protect sensitive apps with **App Lock (PIN + Biometric)**, or view App Info / Uninstall.
 
-### 5. Dual App Drawer (`Open A–Z Directory` + Classic / Grid) & Swipe-Up Widgets Drawer
+### 6. Dual App Drawer (`Open A–Z Directory` + Classic / Grid) & Swipe-Up Widgets Drawer
 - **Two Complete Drawer Experiences**: Switch between **Classic Text List** / **List + Icons** / **3–5 Grid Columns** and the **OpenLauncher-style A–Z App Directory** with a smooth floating **circular letter bubble** and right-edge A–Z fast-scroll index rail.
 - **Clean Header & Bottom Widgets Sheet**: Top header without `WIDGETS`/`HOME` clutter buttons; swipe up for your **Search & Custom Corner-Drag Widgets Drawer** (To-Do / Goal dot matrix, Battery ring, Screen Usage Today & Android AppWidgets).
 
-### 6. Fixed Mindful Delay Timer (`7s -> 0s`), Anti-Cheat Bars & Shorts Blocker
+### 7. Fixed Mindful Delay Timer (`7s -> 0s`), Anti-Cheat Bars & Shorts Blocker
 - **Reliable `CountDownTimer` & Zero-Flicker Grace Period**: Mindful Launch Delay ticks `7s -> 6s -> ... -> 0s` on Android's Main thread, ignores repeated Accessibility window/content events while visible or within a 3-minute session grace period, and resets cleanly only when returning to Home (or tapping `CLOSE`).
 - **4 Scoped Floating Progress Bar Styles**: **Slim Edge Line**, **Corner Pill**, **Segmented Blocks**, and **Minimal Horizon Fade** strictly inside monitored apps.
 - **Precision Short Videos / Reels Blocker (`ShortVideoDetector`)**: Blocks **YouTube Shorts**, **Instagram Reels**, **Facebook Reels**, and **Snapchat Spotlight** while letting normal long YouTube videos play uninterrupted.
 - **1h–30d Block Now, Blocking Schedules, Notification Filter & Goal Dot Matrix**: Full-screen `"Ouch!"` detox intercept, recurring `M–S` blocking schedules, local SQLite notification filter inbox, and 7-day Screen Time analytics.
 
-### 7. Developer Credit & Official Website Links Inside "About"
+### 8. Developer Credit & Official Website Links Inside "About"
 - Open **Settings → System → About Minimalistic Craft** inside the app to view version details, offline privacy guarantees, and one-tap links to **AryanCraft (`@iaryansingh9`)**, the **GitHub Repository**, and the **Official Website**.
 
 ---
@@ -103,7 +107,8 @@ Every advanced permission is optional and processed **100% locally**. Zero `INTE
 | **`SYSTEM_ALERT_WINDOW`** | Displays **Mindful Delay** modal, **Floating Progress Bar**, and `"Ouch!"` block screens. | Local `WindowManager` overlay |
 | **`BIND_ACCESSIBILITY_SERVICE`** | Monitors selected-app limits across Recents, blocks Shorts/Reels views, and supports Double-Tap Lock. | In-memory + local `SharedPreferences` |
 | **`BIND_NOTIFICATION_LISTENER_SERVICE`** | Holds noisy alerts in **Notification Filter** and Notification Badges. | Local SQLite DB (`craft_filtered_notifications.db`) |
-| **`READ_CONTACTS` / `READ_MEDIA_*` / `RECORD_AUDIO`** | Optional local Search Bar lookups (contacts, local files) and offline voice search intent. | Local queries only |
+| **`MANAGE_EXTERNAL_STORAGE` / `READ_MEDIA_*`** | Optional **All Files Access** so Unified Search finds **PDFs, documents, folders, photos, videos & audio** across File Manager & Downloads offline. | On-device storage + `MediaStore` |
+| **`READ_CONTACTS` / `RECORD_AUDIO`** | Optional local Search Bar contact lookups and offline voice search intent. | Local queries only |
 | **`USE_BIOMETRIC` / `SET_WALLPAPER`** | Biometric **App Lock** and optional Lock Screen wallpaper sync. | Android System APIs |
 | **`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`** | Keeps blocking schedules and session timers active without background kills. | Android Power Manager |
 
@@ -116,10 +121,11 @@ Every advanced permission is optional and processed **100% locally**. Zero `INTE
 
 Works on any **Android 8.0 (Oreo / API 26)** or newer phone or tablet:
 
-1. **Download the APK**: Visit **[Latest Release (v2.6.0)](https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases/latest)** (or **[v2.6.0 Tag](https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases/tag/v2.6.0)**) and download **`Minimalistic-Craft-Launcher-v2.6.0-debug.apk`**.
+1. **Download the APK**: Visit **[Latest Release (v2.6.1)](https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases/latest)** (or **[v2.6.1 Tag](https://github.com/iaryansingh9/Minimalistic-Craft-Launcher/releases/tag/v2.6.1)**) and download **`Minimalistic-Craft-Launcher-v2.6.1-debug.apk`**.
 2. **Allow Unknown Apps & Play Protect**: Open the downloaded `.apk` from your browser or **Files** app → enable **Allow from this source** → if Play Protect appears, tap **More details → Install anyway** (or pause Play Protect scanning temporarily in Play Store Settings while installing).
 3. **Allow Restricted Permissions (Android 13+)**: During Setup (or **Settings → Restricted settings guide**), tap **Open App Info** → **`⋮`** (top-right) → **Allow restricted settings**, then switch on **Usage Access**, **Display Over Other Apps**, and **Precision Mode**.
-4. **Set Default Launcher**: Go to **Settings → Apps → Default apps → Home app → Minimalistic Craft Launcher**.
+4. **Enable All Files Search**: When searching or under **Settings → Navigation & Search → Search Files, Folders & Media**, allow **All files access** so PDFs, documents, folders, photos, and videos all appear instantly.
+5. **Set Default Launcher**: Go to **Settings → Apps → Default apps → Home app → Minimalistic Craft Launcher**.
 
 ---
 

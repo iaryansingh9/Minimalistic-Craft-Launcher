@@ -1,22 +1,16 @@
-**Minimalistic Craft Launcher v2.6.0** refines real-device usability with safe cutout-aware **Medium Circle** clock sizing (`196dp`), adjustable **Clock vertical position** (zero top frame clipping!), crystal-clear **Left/Right directional slide transitions** for both launcher drawers and launched apps, and an in-app **Android 13+ Restricted Settings walkthrough guide**.
+**Minimalistic Craft Launcher v2.6.1** fixes local device search so Unified Search finds **PDFs, documents, File Manager folders, photos, videos, and audio** reliably and instantaneously across Android 8–16, backed by **All Files Access (`MANAGE_EXTERNAL_STORAGE`)**, cached storage indexing (`LocalFileSearchEngine`), multi-collection `MediaStore` fallback, `FileProvider` launching, and a built-in **Folder Explorer** dialog.
 
 > [!IMPORTANT]
-> **Google Play Protect & Restricted Settings (Read Before Installing):**
-> - **Google Play Protect**: Because this open-source APK is hosted on GitHub (not Play Store) and requests local **Usage Access / Accessibility ("Precision Mode")** with **zero `INTERNET` permissions**, Play Protect may show *"Unsafe app blocked"*. Tap **More details → Install anyway**, or temporarily turn **OFF** *"Scan apps with Play Protect"* in **Play Store → Profile → Play Protect → Settings ⚙️** during install.
-> - **Android 13–15+ Restricted Settings**: If **Usage Access** or **Precision Mode** toggles appear greyed out, tap **Open App Info** inside our Setup / Settings guide → tap top-right **`⋮`** → **Allow restricted settings** → unlock with PIN/Fingerprint, then switch them ON.
+> **Google Play Protect & Permissions Setup:**
+> - **Google Play Protect**: Tap **More details → Install anyway**, or temporarily pause *"Scan apps with Play Protect"* in **Play Store → Profile → Play Protect → Settings ⚙️** while installing the GitHub-hosted APK (verified 0 `INTERNET` permissions).
+> - **File, PDF & Folder Search (`All Files Access`)**: On Android 11–16, allow **All files access** when prompted inside Search (or under **Settings → Navigation & Search → Search Files, Folders & Media**) so PDFs, Docs, Downloads, WhatsApp Documents, and Folders index directly alongside Photos & Videos.
+> - **Android 13–15+ Restricted Settings**: For greyed-out **Usage Access** / **Precision Mode**, use **App Info → top-right `⋮` → Allow restricted settings** (guided 1-tap inside the app).
 
-### What's New in v2.6.0
-- **Zero Top Clipping + Medium Clock Circle + Clock Vertical Position**:
-  - Added `.displayCutoutPadding()`, generous safe top padding even when the status bar is hidden on Home, stroke padding on `Outline Bold`, and a **Clock vertical position (`0%–38%`)** slider in **Settings → Appearance** (default `8%`) so the clock stays comfortably inside the phone frame.
-  - Resized `RingClockVisual` from oversized `276dp` down to a crisp **Medium Circle (`196dp`)** (`Medium Circle`, `Smooth Oval Halo`, `Slim Horizontal Capsule`, and `Wide Stadium`).
-- **Clear Directional Swipe Animations (`←`, `→`, `↑`, `↓`)**:
-  - Replaced confusing double arrows with crisp **`Swipe from Right (←)`**, **`Swipe from Left (→)`**, **`Swipe Up (↑)`**, and **`Swipe Down (↓)`** labels, boosted edge slide visibility (`initialAlpha = 0.88f`), and added matching Android `ActivityOptions` slide transitions (`slide_in_from_left` / `slide_in_from_right`) when launching external apps via gestures.
-- **Built-in Android 13+ Restricted Settings Guide**:
-  - Added inline help + interactive step-by-step **Allow Restricted Settings** walkthrough dialog with 1-tap **Open App Info (`⋮`)** right inside **Onboarding** and **Settings**.
-
-### Install on Android (API 26+)
-1. Download **`Minimalistic-Craft-Launcher-v2.6.0-debug.apk`** below.
-2. Enable **Allow from this source** and allow via **Play Protect (More details → Install anyway)** or pause Play Protect scanning temporarily during installation.
-3. Open **Minimalistic Craft Launcher**, unlock **Restricted settings** via **App Info → ⋮ → Allow restricted settings** if prompted, and set as default **Home app**. Verify zero `INTERNET` permissions anytime via `aapt2 dump permissions`.
+### What's Fixed in v2.6.1
+- **Complete File, Folder, PDF, Photo & Video Search (`LocalFileSearchEngine`)**:
+  - Scans shared storage volumes (`Download`, `Documents`, `Pictures`, `DCIM`, `Movies`, `Music`, user folders, and `Android/media/` WhatsApp Documents) while skipping `.thumbnails` and sandboxed `Android/data` / `Android/obb`, plus queries `Downloads`, `Files`, `Images`, `Video`, and `Audio` in `MediaStore` simultaneously.
+  - Normalized multi-token search (e.g., `"tax 2026"` finds `Tax_Return_2026.pdf`), prioritizes exact matches & folders at the top, raises result limit from `6` to `18`, runs Contact / File / Shortcut searches concurrently, and invalidates/re-runs active search automatically on `ON_RESUME`.
+- **Safe FileProvider Launch + In-App Folder Explorer (`FolderBrowserDialog`)**:
+  - Added `androidx.core.content.FileProvider` (`file_paths.xml`) so matched PDFs, documents, photos, and videos open safely without `FileUriExposedException`, and tapping any matched **Folder** opens an in-app **Folder Explorer** listing nested subfolders & files plus an **OPEN IN FILES APP** action.
 
 **Developed by AryanCraft ([@iaryansingh9](https://github.com/iaryansingh9))** · [Official Website](https://iaryansingh9.github.io/Minimalistic-Craft-Launcher/) · Free & Open Source (MIT License)

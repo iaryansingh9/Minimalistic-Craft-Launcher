@@ -45,6 +45,7 @@ import com.minimalistic.craftlauncher.data.model.DeviceFileMatch
 import com.minimalistic.craftlauncher.data.model.SearchBarMode
 import com.minimalistic.craftlauncher.data.model.SearchEngine
 import com.minimalistic.craftlauncher.ui.theme.LocalLauncherGlass
+import com.minimalistic.craftlauncher.util.LocalFileSearchEngine
 
 /**
  * Reusable Minimalist Craft Search / Gemini Pill with Voice Search Mic button
@@ -239,6 +240,7 @@ fun UnifiedSearchExtrasSection(
     onAskGemini: (String) -> Unit,
     onRequestContactsPermission: () -> Unit,
     onRequestFilesPermission: () -> Unit,
+    hasAllFilesAccess: Boolean = hasFilesPermission,
     modifier: Modifier = Modifier,
 ) {
     if (query.isBlank()) return
@@ -286,22 +288,33 @@ fun UnifiedSearchExtrasSection(
         }
 
         if (filesSearchEnabled) {
-            if (!hasFilesPermission && query.length >= 2) {
+            if (!hasAllFilesAccess && query.length >= 2) {
                 PermissionHintChip(
-                    label = "Grant Files permission to search local documents & media",
+                    label = if (!hasFilesPermission) {
+                        "Allow All Files Access to search PDFs, Docs, Folders, Photos & Videos"
+                    } else {
+                        "Allow All Files Access to include PDFs, Documents & Folders"
+                    },
                     onClick = onRequestFilesPermission,
                 )
-            } else if (files.isNotEmpty()) {
+            }
+            if (files.isNotEmpty()) {
                 Text(
-                    text = "DEVICE FILES",
+                    text = "FILES, FOLDERS & MEDIA (${files.size})",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 files.forEach { f ->
+                    val fileIconRes = when {
+                        f.isDirectory -> R.drawable.ic_folder
+                        f.mimeType.startsWith("image/", ignoreCase = true) -> R.drawable.ic_camera
+                        f.mimeType.startsWith("video/", ignoreCase = true) -> R.drawable.ic_shorts
+                        else -> R.drawable.ic_info
+                    }
                     SearchActionRow(
                         title = f.displayName,
-                        subtitle = f.relativePath.ifBlank { f.mimeType },
-                        iconRes = R.drawable.ic_info,
+                        subtitle = LocalFileSearchEngine.formatFileMetadataLine(f),
+                        iconRes = fileIconRes,
                         onClick = { onOpenFile(f) },
                     )
                 }

@@ -25,6 +25,12 @@ enum class LauncherSubScreen {
     WIDGETS_MANAGER,
 }
 
+data class FolderBrowserState(
+    val folder: DeviceFileMatch,
+    val children: List<DeviceFileMatch> = emptyList(),
+    val isLoading: Boolean = true,
+)
+
 data class LauncherUiState(
     val installedApps: List<AppInfo> = emptyList(),
     val visibleDrawerApps: List<AppInfo> = emptyList(),
@@ -38,6 +44,7 @@ data class LauncherUiState(
     val contactSearchResults: List<DeviceContactMatch> = emptyList(),
     val fileSearchResults: List<DeviceFileMatch> = emptyList(),
     val shortcutSearchResults: List<AppShortcutInfo> = emptyList(),
+    val folderBrowser: FolderBrowserState? = null,
     val preferences: LauncherPreferences = LauncherPreferences(),
     val isPreferencesLoaded: Boolean = false,
     val selectedAppForMenu: AppInfo? = null,

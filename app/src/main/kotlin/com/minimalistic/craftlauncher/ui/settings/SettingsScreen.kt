@@ -716,11 +716,15 @@ fun SettingsScreen(
                         },
                     )
                     MinimalSwitchRow(
-                        title = "Search Device Files",
-                        subtitle = if (permissionStatus.filesAccess) "Documents & media searchable offline" else "Tap to allow Files access",
+                        title = "Search Files, Folders & Media",
+                        subtitle = when {
+                            permissionStatus.allFilesAccess -> "Files, PDFs, folders, photos & videos searchable offline"
+                            permissionStatus.filesAccess -> "Photos/video only — tap to allow All Files Access for PDFs & folders"
+                            else -> "Tap to allow All Files Access (PDFs, docs, folders & media)"
+                        },
                         checked = preferences.searchFilesEnabled,
                         onCheckedChange = { want ->
-                            if (want && !permissionStatus.filesAccess) onRequestFilesPermission()
+                            if (want && !permissionStatus.allFilesAccess) onRequestFilesPermission()
                             onSearchFilesEnabledChange(want)
                         },
                     )

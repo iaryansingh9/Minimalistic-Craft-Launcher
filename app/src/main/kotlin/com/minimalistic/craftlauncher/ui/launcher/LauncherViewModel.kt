@@ -57,6 +57,8 @@ import com.minimalistic.craftlauncher.ui.components.AppLockSecurity
 import com.minimalistic.craftlauncher.util.LauncherUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -86,6 +88,7 @@ class LauncherViewModel(
     private val contactResults = MutableStateFlow<List<DeviceContactMatch>>(emptyList())
     private val fileResults = MutableStateFlow<List<DeviceFileMatch>>(emptyList())
     private val shortcutResults = MutableStateFlow<List<AppShortcutInfo>>(emptyList())
+    private val folderBrowser = MutableStateFlow<FolderBrowserState?>(null)
     private val selectedAppForMenu = MutableStateFlow<AppInfo?>(null)
     private val selectedAppShortcuts = MutableStateFlow<List<AppShortcutInfo>>(emptyList())
     private val pendingLockedApp = MutableStateFlow<AppInfo?>(null)
@@ -145,6 +148,7 @@ class LauncherViewModel(
         val contacts: List<DeviceContactMatch>,
         val files: List<DeviceFileMatch>,
         val shortcuts: List<AppShortcutInfo>,
+        val browser: FolderBrowserState?,
         val usage: UsageAnalyticsSummary,
         val notifs: List<FilteredNotificationItem>,
         val badgeCounts: Map<String, Int>,
@@ -200,6 +204,7 @@ class LauncherViewModel(
         contactResults,
         fileResults,
         shortcutResults,
+        folderBrowser,
         usageSummary,
         filteredNotificationsFlow,
         WellbeingRuntimeState.packageNotificationCounts,
@@ -210,10 +215,11 @@ class LauncherViewModel(
             contacts = vals[0] as List<DeviceContactMatch>,
             files = vals[1] as List<DeviceFileMatch>,
             shortcuts = vals[2] as List<AppShortcutInfo>,
-            usage = vals[3] as UsageAnalyticsSummary,
-            notifs = vals[4] as List<FilteredNotificationItem>,
-            badgeCounts = vals[5] as Map<String, Int>,
-            media = vals[6] as ActiveMediaSnapshot,
+            browser = vals[3] as FolderBrowserState?,
+            usage = vals[4] as UsageAnalyticsSummary,
+            notifs = vals[5] as List<FilteredNotificationItem>,
+            badgeCounts = vals[6] as Map<String, Int>,
+            media = vals[7] as ActiveMediaSnapshot,
         )
     }
 
@@ -261,6 +267,7 @@ class LauncherViewModel(
             contactSearchResults = ext.contacts,
             fileSearchResults = ext.files,
             shortcutSearchResults = ext.shortcuts,
+            folderBrowser = ext.browser,
             preferences = prefs,
             isPreferencesLoaded = nav.prefsLoaded,
             selectedAppForMenu = core.menuApp,
@@ -314,7 +321,11 @@ class LauncherViewModel(
     }
 
     fun refreshPermissionsAndUsage() {
+        appsRepository.invalidateFileSearchCache()
         permissionStatus.value = usageStatsRepository?.getPermissionStatus() ?: PermissionStatus()
+        if (searchQuery.value.trim().length >= 2) {
+            runUnifiedSearch(searchQuery.value)
+        }
         viewModelScope.launch {
             preferencesRepository.pruneExpiredBlocks(System.currentTimeMillis())
             refreshUsageAnalytics(installedApps.value)
@@ -355,17 +366,22 @@ class LauncherViewModel(
             return
         }
         unifiedSearchJob = viewModelScope.launch {
-            delay(90L)
-            val contacts = if (prefs.searchContactsEnabled) appsRepository.searchContacts(q) else emptyList()
-            val files = if (prefs.searchFilesEnabled) appsRepository.searchLocalFiles(q) else emptyList()
-            val shortcuts = if (prefs.searchShortcutsEnabled) {
-                appsRepository.searchAppShortcuts(q, uiState.value.installedApps)
-            } else {
-                emptyList()
+            delay(60L)
+            val appsSnapshot = uiState.value.installedApps
+            coroutineScope {
+                val contactsDeferred = async {
+                    if (prefs.searchContactsEnabled) appsRepository.searchContacts(q) else emptyList()
+                }
+                val filesDeferred = async {
+                    if (prefs.searchFilesEnabled) appsRepository.searchLocalFiles(q) else emptyList()
+                }
+                val shortcutsDeferred = async {
+                    if (prefs.searchShortcutsEnabled) appsRepository.searchAppShortcuts(q, appsSnapshot) else emptyList()
+                }
+                contactResults.value = contactsDeferred.await()
+                fileResults.value = filesDeferred.await()
+                shortcutResults.value = shortcutsDeferred.await()
             }
-            contactResults.value = contacts
-            fileResults.value = files
-            shortcutResults.value = shortcuts
         }
     }
 
@@ -378,6 +394,7 @@ class LauncherViewModel(
     fun closeDrawer() {
         isDrawerOpen.value = false
         openDrawerWithKeyboard.value = false
+        folderBrowser.value = null
         clearSearch()
     }
 
@@ -385,6 +402,7 @@ class LauncherViewModel(
         isDrawerOpen.value = open
         if (!open) {
             openDrawerWithKeyboard.value = false
+            folderBrowser.value = null
             clearSearch()
         }
     }
@@ -398,6 +416,7 @@ class LauncherViewModel(
     fun closeWidgetsDrawer() {
         isWidgetsDrawerOpen.value = false
         openDrawerWithKeyboard.value = false
+        folderBrowser.value = null
         clearSearch()
     }
 
@@ -458,6 +477,7 @@ class LauncherViewModel(
         pendingLockedApp.value = null
         mindfulPromptApp.value = null
         blockedIntercept.value = null
+        folderBrowser.value = null
         subScreenBackStack.clear()
         activeSubScreen.value = null
         isDrawerOpen.value = false
@@ -583,6 +603,16 @@ class LauncherViewModel(
             launchApp(topApp)
             return
         }
+        val topFile = uiState.value.fileSearchResults.firstOrNull()
+        if (topFile != null) {
+            openLocalFile(topFile)
+            return
+        }
+        val topContact = uiState.value.contactSearchResults.firstOrNull()
+        if (topContact != null) {
+            openContact(topContact)
+            return
+        }
         val query = uiState.value.searchQuery.trim()
         if (query.isNotEmpty() && uiState.value.preferences.searchWebEnabled) {
             launchWebSearch(query)
@@ -616,8 +646,42 @@ class LauncherViewModel(
     }
 
     fun openLocalFile(file: DeviceFileMatch) {
-        if (!appsRepository.openLocalFile(file.contentUri, file.mimeType)) {
+        if (file.isDirectory) {
+            openFolderBrowser(file)
+            return
+        }
+        if (!appsRepository.openLocalFile(file)) {
             _events.tryEmit(LauncherEvent.ShowMessage("No app available to open ${file.displayName}"))
+        }
+    }
+
+    fun openFolderBrowser(folder: DeviceFileMatch) {
+        folderBrowser.value = FolderBrowserState(folder = folder, isLoading = true)
+        viewModelScope.launch {
+            val items = appsRepository.listLocalFolderChildren(folder)
+            if (folderBrowser.value?.folder?.id == folder.id) {
+                folderBrowser.value = FolderBrowserState(
+                    folder = folder,
+                    children = items,
+                    isLoading = false,
+                )
+            }
+        }
+    }
+
+    fun dismissFolderBrowser() {
+        folderBrowser.value = null
+    }
+
+    fun openFolderInSystemFiles(folder: DeviceFileMatch) {
+        if (!appsRepository.openFolderInSystemFiles(folder)) {
+            _events.tryEmit(LauncherEvent.ShowMessage("Unable to open ${folder.displayName} in Files app"))
+        }
+    }
+
+    fun openAllFilesAccessSettings() {
+        if (!appsRepository.openAllFilesAccessSettings()) {
+            _events.tryEmit(LauncherEvent.ShowMessage("Open Android Settings -> All files access"))
         }
     }
 

@@ -60,6 +60,7 @@ import com.minimalistic.craftlauncher.ui.blocking.BlockedInterceptScreen
 import com.minimalistic.craftlauncher.ui.blocking.BlockingSchedulesScreen
 import com.minimalistic.craftlauncher.ui.components.AppLockVerifyDialog
 import com.minimalistic.craftlauncher.ui.components.AppOptionsBottomSheet
+import com.minimalistic.craftlauncher.ui.components.FolderBrowserDialog
 import com.minimalistic.craftlauncher.ui.drawer.AppDrawerSheet
 import com.minimalistic.craftlauncher.ui.habits.HabitTrackerScreen
 import com.minimalistic.craftlauncher.ui.home.HomeScreen
@@ -323,29 +324,35 @@ fun LauncherApp(
     }
 
     val triggerFilesPermission = {
-        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            arrayOf(
-                Manifest.permission.READ_MEDIA_IMAGES,
-                Manifest.permission.READ_MEDIA_VIDEO,
-                Manifest.permission.READ_MEDIA_AUDIO,
-            )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !state.permissionStatus.allFilesAccess) {
+            viewModel.openAllFilesAccessSettings()
         } else {
-            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                arrayOf(
+                    Manifest.permission.READ_MEDIA_IMAGES,
+                    Manifest.permission.READ_MEDIA_VIDEO,
+                    Manifest.permission.READ_MEDIA_AUDIO,
+                )
+            } else {
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+            filesPermissionLauncher.launch(perms)
         }
-        filesPermissionLauncher.launch(perms)
     }
 
     val hasAnyOverlayOpen = state.isDrawerOpen ||
         state.isWidgetsDrawerOpen ||
         state.activeSubScreen != null ||
         state.blockedIntercept != null ||
-        state.mindfulPromptApp != null
+        state.mindfulPromptApp != null ||
+        state.folderBrowser != null
     val effectivePreset = resolveEffectiveWallpaperPreset(prefs)
     val hasCustomImage = effectivePreset == WallpaperPreset.CUSTOM_IMAGE && customWallpaperBitmap != null
 
     // Hardware Back press navigation
     BackHandler(enabled = hasAnyOverlayOpen || state.selectedAppForMenu != null || state.pendingLockedApp != null) {
         when {
+            state.folderBrowser != null -> viewModel.dismissFolderBrowser()
             state.selectedAppForMenu != null -> viewModel.dismissAppOptions()
             state.pendingLockedApp != null -> viewModel.dismissAppLockPrompt()
             state.blockedIntercept != null -> viewModel.dismissBlockedIntercept()
@@ -410,6 +417,7 @@ fun LauncherApp(
                         shortcutSearchResults = state.shortcutSearchResults,
                         hasContactsPermission = state.permissionStatus.contactsAccess,
                         hasFilesPermission = state.permissionStatus.filesAccess,
+                        hasAllFilesAccess = state.permissionStatus.allFilesAccess,
                         onSearchQueryChange = viewModel::onSearchQueryChange,
                         onSubmitSearch = viewModel::launchTopSearchMatch,
                         onVoiceSearchClick = viewModel::requestVoiceSearch,
@@ -511,6 +519,7 @@ fun LauncherApp(
                         shortcutResults = state.shortcutSearchResults,
                         hasContactsPermission = state.permissionStatus.contactsAccess,
                         hasFilesPermission = state.permissionStatus.filesAccess,
+                        hasAllFilesAccess = state.permissionStatus.allFilesAccess,
                         usageSummary = state.usageSummary,
                         widgetHostManager = widgetHostManager,
                         batteryPercent = batteryState.percent,
@@ -577,6 +586,7 @@ fun LauncherApp(
                         shortcutSearchResults = state.shortcutSearchResults,
                         hasContactsPermission = state.permissionStatus.contactsAccess,
                         hasFilesPermission = state.permissionStatus.filesAccess,
+                        hasAllFilesAccess = state.permissionStatus.allFilesAccess,
                         autoFocusSearch = state.openDrawerWithKeyboard,
                         initialLetterToScroll = initialDrawerLetter,
                         onInitialLetterConsumed = { initialDrawerLetter = null },
@@ -1000,6 +1010,17 @@ fun LauncherApp(
                         },
                         onAppInfo = { viewModel.openAppInfo(selectedMenuApp) },
                         onUninstall = { viewModel.requestUninstall(selectedMenuApp) },
+                    )
+                }
+
+                // 10. In-App Folder Browser Dialog (opens matched File Manager folders directly)
+                val folderState = state.folderBrowser
+                if (folderState != null) {
+                    FolderBrowserDialog(
+                        state = folderState,
+                        onOpenChild = viewModel::openLocalFile,
+                        onOpenInFilesApp = viewModel::openFolderInSystemFiles,
+                        onDismiss = viewModel::dismissFolderBrowser,
                     )
                 }
             }

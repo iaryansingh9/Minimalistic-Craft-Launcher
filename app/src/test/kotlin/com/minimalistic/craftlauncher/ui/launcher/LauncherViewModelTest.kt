@@ -13,6 +13,7 @@ import com.minimalistic.craftlauncher.data.model.ClockRingShape
 import com.minimalistic.craftlauncher.data.model.ClockStyle
 import com.minimalistic.craftlauncher.data.model.ClockWeightOption
 import com.minimalistic.craftlauncher.data.model.DateFormatStyle
+import com.minimalistic.craftlauncher.data.model.DeviceFileMatch
 import com.minimalistic.craftlauncher.data.model.DrawerLayoutMode
 import com.minimalistic.craftlauncher.data.model.DrawerSearchPlacement
 import com.minimalistic.craftlauncher.data.model.FavoritesDisplayMode
@@ -48,6 +49,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -463,6 +465,74 @@ class LauncherViewModelTest {
         assertTrue(viewModel.uiState.value.isWidgetsDrawerOpen)
     }
 
+    @Test
+    fun unifiedSearch_findsFilesAndFoldersOpensFolderBrowserAndLaunchesTopMatch() = runTest {
+        val samplePdf = DeviceFileMatch(
+            id = "pdf1",
+            displayName = "Invoice_2026.pdf",
+            relativePath = "Download",
+            contentUri = "content://media/external/file/99",
+            mimeType = "application/pdf",
+            isDirectory = false,
+            filePath = "/storage/emulated/0/Download/Invoice_2026.pdf",
+            sizeBytes = 2048L,
+        )
+        val sampleFolder = DeviceFileMatch(
+            id = "dir1",
+            displayName = "Invoices",
+            relativePath = "Download/Invoices",
+            contentUri = "file:///storage/emulated/0/Download/Invoices",
+            mimeType = "vnd.android.document/directory",
+            isDirectory = true,
+            filePath = "/storage/emulated/0/Download/Invoices",
+        )
+        val nestedPhoto = DeviceFileMatch(
+            id = "img1",
+            displayName = "Receipt_Photo.jpg",
+            relativePath = "Download/Invoices",
+            contentUri = "file:///storage/emulated/0/Download/Invoices/Receipt_Photo.jpg",
+            mimeType = "image/jpeg",
+            filePath = "/storage/emulated/0/Download/Invoices/Receipt_Photo.jpg",
+        )
+
+        val appsRepo = FakeAppsRepository(
+            initialApps = listOf(app("Calculator", "com.calc")),
+            localFiles = listOf(samplePdf, sampleFolder),
+            folderChildren = listOf(nestedPhoto),
+        )
+        val prefsRepo = FakePreferencesRepository(LauncherPreferences(onboardingCompleted = true))
+        val viewModel = LauncherViewModel(appsRepo, prefsRepo)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onSearchQueryChange("invoice")
+        advanceUntilIdle()
+
+        assertEquals(2, viewModel.uiState.value.fileSearchResults.size)
+        assertTrue(viewModel.uiState.value.fileSearchResults.any { it.isDirectory && it.displayName == "Invoices" })
+
+        // Launching top search match when no app matches opens the matched PDF directly
+        viewModel.launchTopSearchMatch()
+        assertEquals("Invoice_2026.pdf", appsRepo.lastOpenedFile?.displayName)
+
+        // Clicking a matched folder opens the in-app FolderBrowser with its nested items
+        viewModel.openLocalFile(sampleFolder)
+        advanceUntilIdle()
+        assertNotNull(viewModel.uiState.value.folderBrowser)
+        assertEquals("Invoices", viewModel.uiState.value.folderBrowser?.folder?.displayName)
+        assertEquals("Receipt_Photo.jpg", viewModel.uiState.value.folderBrowser?.children?.firstOrNull()?.displayName)
+
+        viewModel.openFolderInSystemFiles(sampleFolder)
+        assertEquals("Invoices", appsRepo.lastOpenedExternalFolder?.displayName)
+
+        viewModel.dismissFolderBrowser()
+        assertNull(viewModel.uiState.value.folderBrowser)
+
+        viewModel.openAllFilesAccessSettings()
+        assertTrue(appsRepo.allFilesSettingsOpened)
+    }
+
     private fun app(
         label: String,
         packageName: String,
@@ -492,6 +562,8 @@ class MainDispatcherRule(
 
 private class FakeAppsRepository(
     initialApps: List<AppInfo>,
+    private val localFiles: List<DeviceFileMatch> = emptyList(),
+    private val folderChildren: List<DeviceFileMatch> = emptyList(),
 ) : AppsRepository {
     private var apps = initialApps
     private val packageChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
@@ -499,9 +571,36 @@ private class FakeAppsRepository(
     var lastLaunchedPackage: String? = null
     var lastUninstalledPackage: String? = null
     var notificationsExpanded: Boolean = false
+    var lastOpenedFile: DeviceFileMatch? = null
+    var lastOpenedExternalFolder: DeviceFileMatch? = null
+    var allFilesSettingsOpened: Boolean = false
 
     override suspend fun getInstalledApps(): List<AppInfo> = apps
     override fun observePackageChanges(): Flow<Unit> = packageChanges
+
+    override fun hasAllFilesAccess(): Boolean = true
+    override fun hasFilesPermission(): Boolean = true
+    override fun openAllFilesAccessSettings(): Boolean {
+        allFilesSettingsOpened = true
+        return true
+    }
+
+    override suspend fun searchLocalFiles(query: String, limit: Int): List<DeviceFileMatch> {
+        val q = query.trim().lowercase()
+        return localFiles.filter { it.displayName.lowercase().contains(q) }.take(limit)
+    }
+
+    override suspend fun listLocalFolderChildren(folder: DeviceFileMatch): List<DeviceFileMatch> = folderChildren
+
+    override fun openLocalFile(file: DeviceFileMatch): Boolean {
+        lastOpenedFile = file
+        return true
+    }
+
+    override fun openFolderInSystemFiles(folder: DeviceFileMatch): Boolean {
+        lastOpenedExternalFolder = folder
+        return true
+    }
 
     override fun launchApp(app: AppInfo): Boolean {
         lastLaunchedPackage = app.packageName

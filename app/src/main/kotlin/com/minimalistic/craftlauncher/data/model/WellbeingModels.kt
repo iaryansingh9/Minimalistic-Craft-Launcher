@@ -238,6 +238,10 @@ data class DeviceFileMatch(
     val relativePath: String,
     val contentUri: String,
     val mimeType: String,
+    val isDirectory: Boolean = false,
+    val filePath: String? = null,
+    val lastModifiedMs: Long = 0L,
+    val sizeBytes: Long = 0L,
 )
 
 data class ActiveMediaSnapshot(
@@ -297,6 +301,7 @@ data class PermissionStatus(
     val batteryOptimizationIgnored: Boolean = false,
     val contactsAccess: Boolean = false,
     val filesAccess: Boolean = false,
+    val allFilesAccess: Boolean = false,
     val microphoneAccess: Boolean = false,
 ) {
     val grantedCount: Int

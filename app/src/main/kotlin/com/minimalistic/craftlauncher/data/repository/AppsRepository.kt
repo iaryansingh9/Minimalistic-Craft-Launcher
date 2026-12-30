@@ -87,11 +87,19 @@ interface AppsRepository {
 
     fun hasFilesPermission(): Boolean = false
 
+    fun hasAllFilesAccess(): Boolean = hasFilesPermission()
+
+    fun openAllFilesAccessSettings(): Boolean = openDeviceSettings()
+
     fun hasAudioPermission(): Boolean = false
 
     suspend fun searchContacts(query: String, limit: Int = 6): List<DeviceContactMatch> = emptyList()
 
-    suspend fun searchLocalFiles(query: String, limit: Int = 6): List<DeviceFileMatch> = emptyList()
+    suspend fun searchLocalFiles(query: String, limit: Int = 18): List<DeviceFileMatch> = emptyList()
+
+    suspend fun listLocalFolderChildren(folder: DeviceFileMatch): List<DeviceFileMatch> = emptyList()
+
+    fun invalidateFileSearchCache() {}
 
     suspend fun searchAppShortcuts(query: String, apps: List<AppInfo>, limit: Int = 6): List<AppShortcutInfo> = emptyList()
 
@@ -106,6 +114,10 @@ interface AppsRepository {
     fun openContact(lookupUri: String): Boolean = false
 
     fun openLocalFile(contentUri: String, mimeType: String): Boolean = false
+
+    fun openLocalFile(file: DeviceFileMatch): Boolean = openLocalFile(file.contentUri, file.mimeType)
+
+    fun openFolderInSystemFiles(folder: DeviceFileMatch): Boolean = openLocalFile(folder.contentUri, folder.mimeType)
 
     fun dispatchMediaKey(keyCode: Int): Boolean = false
 }
